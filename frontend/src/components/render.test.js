@@ -4,7 +4,11 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
-const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+const server = await createServer({
+  optimizeDeps: { noDiscovery: true, include: [] },
+  server: { middlewareMode: true },
+  appType: 'custom',
+})
 after(() => server.close())
 const { default: AnalysisDashboard } = await server.ssrLoadModule('/src/components/AnalysisDashboard.jsx')
 const { default: RequirementsChecklist } = await server.ssrLoadModule('/src/components/RequirementsChecklist.jsx')
