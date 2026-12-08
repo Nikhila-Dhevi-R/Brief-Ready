@@ -6,6 +6,32 @@ Designed for freelancers, students, and small development teams, BriefReady comb
 
 **Workflow:** `Analyse → Clarify → Validate → Generate`
 
+## Live Deployment
+
+- **Frontend:** [BriefReady on Vercel](https://brief-ready-sandy.vercel.app/)
+- **Backend API:** [BriefReady API on Render](https://briefready-api-nikhila-dhevi-r.onrender.com/)
+- **Health check:** [API status](https://briefready-api-nikhila-dhevi-r.onrender.com/api/health)
+- **API documentation:** [Swagger UI](https://briefready-api-nikhila-dhevi-r.onrender.com/docs)
+
+## Product & Engineering Highlights
+
+- **Evidence-grounded analysis:** Classifies project details as `Confirmed`, `Unclear`, or `Missing`, preserving source quotes and validating AI output against the original request.
+- **Adaptive clarification:** Generates follow-up questions from the specific project context and user responses instead of relying on a fixed questionnaire.
+- **Structured project briefs:** Produces a cohesive, heading-based prompt from confirmed details, ready to copy into a development workflow.
+- **Requirement-level tracking:** Provides a checklist that records each project requirement and the user’s response.
+- **Full-stack account flow:** Implements signup and login with salted password hashes and HTTP-only session cookies.
+- **Modular architecture:** Separates the React interface from FastAPI routes, schemas, and analysis services.
+- **Responsive interface:** Delivers an accessible project workflow across desktop, tablet, and mobile layouts.
+
+## Tech Stack
+- **Frontend:** React.js with JavaScript (Vite) and Tailwind CSS
+- **Backend:** Python, FastAPI, Pydantic, and Uvicorn
+- **Database:** Neon PostgreSQL in production; SQLite for local account and session data
+- **AI:** Google Gemini API (`generateContent` JSON mode via `httpx`); Render is configured for `gemini-3.5-flash-lite`
+- **Authentication:** Backend-managed signup and login with salted password hashes and HTTP-only session cookies
+- **Draft storage:** Browser Local Storage; drafts stay in the current browser
+- **Hosting:** Vercel for the frontend and Render Free for the backend, with Neon PostgreSQL for persistent production data
+
 ## API Endpoints
 - `GET /api/health` — Backend readiness, Gemini key status (boolean only), and MVP limits
 - `POST /api/analyze` — Extract and evidence-validate `Confirmed`, `Unclear`, and `Missing` requirements
