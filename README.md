@@ -5,10 +5,13 @@ BriefReady transforms vague or incomplete client project requests into structure
 **Workflow:** `Analyse → Clarify → Validate → Generate`
 
 ## Tech Stack
-- **Frontend:** React.js + Tailwind CSS (Vite)
-- **Backend:** Python + FastAPI + Pydantic
-- **AI:** Google Gemini API (`generateContent` JSON mode via `httpx`)
-- **Local Persistence:** Browser Local Storage
+- **Frontend:** React.js with JavaScript (Vite) and Tailwind CSS
+- **Backend:** Python, FastAPI, Pydantic, and Uvicorn
+- **Database:** Neon PostgreSQL in production; SQLite for local account and session data
+- **AI:** Google Gemini API (`generateContent` JSON mode via `httpx`); Render is configured for `gemini-3.5-flash-lite`
+- **Authentication:** Backend-managed signup and login with salted password hashes and HTTP-only session cookies
+- **Draft storage:** Browser Local Storage; drafts stay in the current browser
+- **Hosting:** Vercel Hobby for the frontend and Render Free for the backend, with Neon Free PostgreSQL
 
 ## Project Structure
 ```text
@@ -56,6 +59,13 @@ BriefReady/
             ├── BriefWorkspace.jsx
             └── SavedDraftsPanel.jsx
 ```
+
+## Live Deployment
+
+- **Frontend:** [BriefReady on Vercel](https://brief-ready-sandy.vercel.app/)
+- **Backend API:** [BriefReady API on Render](https://briefready-api-nikhila-dhevi-r.onrender.com/)
+- **Health check:** [API status](https://briefready-api-nikhila-dhevi-r.onrender.com/api/health)
+- **API documentation:** [Swagger UI](https://briefready-api-nikhila-dhevi-r.onrender.com/docs)
 
 ## API Endpoints
 - `GET /api/health` — Backend readiness, Gemini key status (boolean only), and MVP limits
