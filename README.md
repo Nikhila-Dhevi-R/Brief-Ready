@@ -87,40 +87,93 @@ BriefReady/
 - Maximum 3 clarification rounds per project
 - Unlimited local editing, copying, and draft storage
 
-## Running Locally
+## Running locally
 
-BriefReady asks users to sign in or create an account when they analyse a request.
-For local development, accounts are stored in `backend/briefready_auth.sqlite3`;
-passwords are salted and hashed, and login sessions use an HTTP-only cookie.
-The signup name is also the username; users may sign in with that name or their
-email address. Names and email addresses must be unique. Drafts remain in browser
-local storage and are shared by people using the same browser profile. This local
-authentication setup is not a production deployment configuration; production
-needs HTTPS, secure cookies, rate limiting, and account recovery.
+Install Git, Python 3.13, and Node.js 20 or newer. An API key for Gemini or OpenAI is needed for AI features.
 
-### 1. Backend (FastAPI)
+```bash
+git clone https://github.com/Nikhila-Dhevi-R/Brief-Ready.git
+cd Brief-Ready
+```
+
+### Backend on Windows (PowerShell)
+
+```powershell
+cd backend
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+notepad .env
+```
+
+### Backend on macOS or Linux
+
 ```bash
 cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 cp .env.example .env
-# Edit backend/.env and add your real GEMINI_API_KEY
-pip3 install -r requirements.txt
-python3 -m uvicorn app.main:app --reload --port 8000
+# Open .env in an editor.
 ```
-- Health check: `http://127.0.0.1:8000/api/health`
-- Swagger UI: `http://127.0.0.1:8000/docs`
 
-### 2. Frontend (React + Tailwind)
+Set `GEMINI_API_KEY` and/or `OPENAI_API_KEY` in `backend/.env`. For local development, leave `DATABASE_URL` empty and set:
+
+```dotenv
+APP_ENV=development
+AUTH_COOKIE_SECURE=false
+AUTH_COOKIE_SAMESITE=lax
+```
+
+The example file uses production cookie settings; the local settings above allow sign-in over HTTP. Keep your `.env` and API keys private.
+
+Start the backend in the same terminal:
+
+```bash
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Open [API health](http://127.0.0.1:8000/api/health) or [API documentation](http://127.0.0.1:8000/docs) to verify the backend.
+
+### Frontend
+
+Open a second terminal in the project directory:
+
 ```bash
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
-- Open `http://localhost:5173` in your browser.
 
-### 3. Run Automated Tests
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Keep both terminals running. Vite forwards `/api` requests to port 8000; if either port is occupied, stop the other service or update the Vite proxy to match the backend port. Default CORS settings allow the frontend on port 5173.
+
+Create an account in the local app to analyse a request. Local accounts and project data use `backend/briefready_auth.sqlite3`; browser drafts remain in the current browser profile. Local accounts are separate from the deployed app.
+
+### Tests and build
+
+From `backend`, with the virtual environment activated:
+
 ```bash
-cd backend
-python3 -m pytest -v
+python -m pytest -q
+```
+
+From `frontend`:
+
+```bash
+npm run build
+```
+
+Run frontend tests in Bash:
+
+```bash
+node --test src/utils/*.test.js src/components/*.test.js
+```
+
+Or in PowerShell:
+
+```powershell
+node --test (Get-ChildItem src/utils/*.test.js, src/components/*.test.js | ForEach-Object FullName)
 ```
 
 ## Database migrations
