@@ -1,8 +1,6 @@
 # BriefReady — AI-Powered Project Requirement Analyst
 
-BriefReady is a full-stack, AI-assisted requirements analysis platform that turns unstructured client requests into clear, actionable project briefs. It preserves traceability to the original request and separates confirmed requirements from ambiguity and open decisions, helping teams clarify scope before development begins.
-
-Designed for freelancers, students, and small development teams, BriefReady combines Gemini-powered analysis with evidence validation and human review. Its guided workflow produces a copy-ready project prompt and an itemized checklist that keeps requirements and client responses visible.
+BriefReady transforms vague or incomplete client project requests into structured, editable project briefs without inventing requirements or presenting assumptions as confirmed facts.
 
 **Workflow:** `Analyse → Clarify → Validate → Generate`
 
@@ -24,13 +22,57 @@ Designed for freelancers, students, and small development teams, BriefReady comb
 - **Responsive interface:** Delivers an accessible project workflow across desktop, tablet, and mobile layouts.
 
 ## Tech Stack
-- **Frontend:** React.js with JavaScript (Vite) and Tailwind CSS
-- **Backend:** Python, FastAPI, Pydantic, and Uvicorn
-- **Database:** Neon PostgreSQL in production; SQLite for local account and session data
-- **AI:** Google Gemini API (`generateContent` JSON mode via `httpx`); Render is configured for `gemini-3.5-flash-lite`
-- **Authentication:** Backend-managed signup and login with salted password hashes and HTTP-only session cookies
-- **Draft storage:** Browser Local Storage; drafts stay in the current browser
-- **Hosting:** Vercel for the frontend and Render Free for the backend, with Neon PostgreSQL for persistent production data
+- **Frontend:** React.js + Tailwind CSS (Vite)
+- **Backend:** Python + FastAPI + Pydantic
+- **AI:** Google Gemini API (`generateContent` JSON mode via `httpx`)
+- **Local Persistence:** Browser Local Storage
+
+## Project Structure
+```text
+BriefReady/
+├── backend/
+│   ├── .env.example
+│   ├── requirements.txt
+│   ├── app/
+│   │   ├── config.py
+│   │   ├── main.py
+│   │   ├── routes/
+│   │   │   ├── health.py
+│   │   │   ├── analyze.py
+│   │   │   ├── clarifications.py
+│   │   │   └── brief.py
+│   │   ├── schemas/
+│   │   │   ├── health.py
+│   │   │   ├── requirements.py
+│   │   │   ├── clarifications.py
+│   │   │   └── brief.py
+│   │   └── services/
+│   │       ├── gemini_client.py
+│   │       ├── requirement_extractor.py
+│   │       ├── evidence_validator.py
+│   │       ├── clarification_service.py
+│   │       └── brief_generator.py
+│   └── tests/
+│       ├── test_health.py
+│       ├── test_phase2_analysis.py
+│       └── test_phase4_5_6_workflow.py
+└── frontend/
+    ├── package.json
+    ├── vite.config.js
+    ├── tailwind.config.js
+    └── src/
+        ├── App.jsx
+        ├── services/api.js
+        ├── utils/storage.js
+        └── components/
+            ├── Header.jsx
+            ├── ModeSelector.jsx
+            ├── RequestInput.jsx
+            ├── AnalysisDashboard.jsx
+            ├── ClarificationAssistant.jsx
+            ├── BriefWorkspace.jsx
+            └── SavedDraftsPanel.jsx
+```
 
 ## API Endpoints
 - `GET /api/health` — Backend readiness, Gemini key status (boolean only), and MVP limits
@@ -48,17 +90,13 @@ Designed for freelancers, students, and small development teams, BriefReady comb
 ## Running Locally
 
 BriefReady asks users to sign in or create an account when they analyse a request.
-Passwords are salted and hashed; login sessions use an HTTP-only cookie. The
-signup name is also the username, and users can sign in with that name or their
-email address. Names and email addresses are unique without regard to case.
-Drafts remain in the current browser's local storage and are not synced between
-devices or accounts.
-
-Local development uses `backend/briefready_auth.sqlite3`. Production requires a
-PostgreSQL `DATABASE_URL`; the API refuses to start in production without it,
-because Render's free filesystem does not persist SQLite data. Production
-session cookies are Secure, HttpOnly, and SameSite=Lax. In production, the
-browser calls the API through Vercel's same-origin `/api` rewrite.
+For local development, accounts are stored in `backend/briefready_auth.sqlite3`;
+passwords are salted and hashed, and login sessions use an HTTP-only cookie.
+The signup name is also the username; users may sign in with that name or their
+email address. Names and email addresses must be unique. Drafts remain in browser
+local storage and are shared by people using the same browser profile. This local
+authentication setup is not a production deployment configuration; production
+needs HTTPS, secure cookies, rate limiting, and account recovery.
 
 ### 1. Backend (FastAPI)
 ```bash
@@ -84,3 +122,35 @@ npm run dev
 cd backend
 python3 -m pytest -v
 ```
+
+## Database migrations
+
+The backend includes an additive, versioned migration runner. It does not drop existing users or projects.
+
+```bash
+cd backend
+python3 migrate.py
+```
+
+Migrations run automatically when the backend opens SQLite or PostgreSQL. Set `DATABASE_URL` to Neon PostgreSQL for production and leave it empty for local SQLite.
+
+## Production deployment
+
+- **Database:** Set `DATABASE_URL` to the Neon PostgreSQL connection string. The application creates the existing `users` and `sessions` tables and uses PostgreSQL-compatible queries. Leave `DATABASE_URL` empty locally for SQLite at `backend/briefready_auth.sqlite3`.
+- **Backend (Render):** Use `render.yaml`, set the Gemini/OpenAI key, `DATABASE_URL`, and exact frontend `CORS_ORIGINS`.
+- **Frontend (Vercel):** Set `VITE_API_BASE_URL` to the Render backend URL. `vercel.json` preserves the Vite SPA routes.
+- **Cross-origin cookies:** Production settings should use `AUTH_COOKIE_SECURE=true` and `AUTH_COOKIE_SAMESITE=none`; CORS must allow the Vercel origin and credentials.
+
+## Vercel and Render environment variables
+
+Render backend variables:
+- `DATABASE_URL`
+- `GEMINI_API_KEY` and/or `OPENAI_API_KEY`
+- `CORS_ORIGINS` with the exact Vercel origin
+- `AUTH_COOKIE_SECURE=true`
+- `AUTH_COOKIE_SAMESITE=none`
+
+Vercel frontend variables:
+- `VITE_API_BASE_URL` set to the Render backend URL, or leave it empty behind an API proxy
+
+Never commit API keys or database URLs.

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 
 const ACTION_LABELS = {
   answered: 'Answered',
@@ -12,6 +12,7 @@ const ACTION_LABELS = {
  * lets users answer/skip/mark undecided, and lets them review past answers.
  */
 export default function ClarificationAssistant({
+  analysis,
   questions,
   currentRound,
   maxRounds,
@@ -24,12 +25,14 @@ export default function ClarificationAssistant({
   onGenerateRound,
   onSubmitRoundAnswers,
   onProceedToBrief,
+  chat,
 }) {
   const [activeIndex, setActiveIndex] = useState(0)
   const [draftAnswers, setDraftAnswers] = useState({})
   const [answerError, setAnswerError] = useState('')
   const [editingHistoryId, setEditingHistoryId] = useState(null)
   const [editingHistoryText, setEditingHistoryText] = useState('')
+  const answerRef = useRef(null)
 
   useEffect(() => {
     setActiveIndex(0)
@@ -141,7 +144,7 @@ export default function ClarificationAssistant({
     <section className="space-y-6">
       {/* Header & Round Controls */}
       <div className="rounded-2xl border border-sand bg-white/85 p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-4">
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-base font-semibold text-mutedNavy">
@@ -158,7 +161,8 @@ export default function ClarificationAssistant({
             <p className="mt-2 text-xs font-medium text-warmGrey">{unresolvedCount} unresolved requirement{unresolvedCount === 1 ? '' : 's'}</p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-3 rounded-xl bg-emerald-50 p-3 shadow-[0_8px_24px_rgba(16,185,129,0.18)]">
+            {currentRound === 3 && questions.length === 0 && unresolvedCount > 0 && <p className="w-full text-sm font-semibold text-emerald-900">Would you like to answer an optional third round?</p>}
             {questions.length === 0 &&
               unresolvedCount > 0 &&
               currentRound <= maxRounds && (
@@ -166,7 +170,7 @@ export default function ClarificationAssistant({
                   type="button"
                   onClick={() => onGenerateRound(currentRound)}
                   disabled={isLoadingQuestions}
-                  className="rounded-lg border border-amberMuted bg-champagne px-4 py-2 text-xs font-semibold text-charcoal transition-colors hover:bg-champagne/80 disabled:opacity-50"
+                  className="rounded-xl bg-emerald-800 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-emerald-900 disabled:opacity-50"
                 >
                   {isLoadingQuestions
                     ? 'Generating Questions...'
@@ -176,13 +180,22 @@ export default function ClarificationAssistant({
                 </button>
               )}
 
-            <button
+            {activeQuestion ? <button
+              type="button"
+              onClick={() => {
+                answerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                answerRef.current?.focus({ preventScroll: true })
+              }}
+              className="rounded-lg bg-mutedNavy px-4 py-2 text-xs font-medium text-ivory transition-colors hover:bg-charcoal"
+            >
+              Answer the following questions below ↓
+            </button> : !isLoadingQuestions && <button
               type="button"
               onClick={onProceedToBrief}
               className="rounded-lg bg-mutedNavy px-4 py-2 text-xs font-medium text-ivory transition-colors hover:bg-charcoal"
             >
-              Generate Project Brief →
-            </button>
+              Continue to project brief →
+            </button>}
           </div>
         </div>
 
@@ -207,6 +220,7 @@ export default function ClarificationAssistant({
         )}
       </div>
 
+      {analysis && <details className="clarify-context"><summary>Project context · {unresolvedCount} unresolved</summary><div className="clarify-context-grid"><div><span className="eyebrow-label">ORIGINAL REQUEST</span><p>{analysis.original_request}</p></div><div><span className="eyebrow-label">OPEN DECISIONS</span><ul>{analysis.requirements.filter(item => item.status !== 'Confirmed').map(item => <li key={item.id}><span>{item.status}</span> {item.requirement}</li>)}</ul></div></div></details>}
       {/* Active Single-Question Card */}
       {activeQuestion && (
         <div className="question-card rounded-2xl border border-sand bg-white/95 p-6 shadow-sm">
@@ -268,6 +282,7 @@ export default function ClarificationAssistant({
               original request)
             </label>
             <textarea
+              ref={answerRef}
               id={`clarify-input-${activeQuestion.id}`}
               rows={3}
               value={currentDraft?.answer_text || ''}
@@ -367,6 +382,8 @@ export default function ClarificationAssistant({
           )}
         </div>
       )}
+
+      <div className="space-y-3"><p className="text-sm text-slate-600">For more information, use the chatbot below.</p>{chat}</div>
 
       {/* Review Previously Answered / Skipped / Undecided Questions */}
       {answerHistory.length > 0 && (

@@ -35,6 +35,7 @@ class GenerateBriefRequest(BaseModel):
     mode: UserMode
     requirements: List[RequirementRecord]
     clarification_history: List[ClarificationAnswerRecord] = Field(default_factory=list)
+    model_id: Optional[str] = None
 
 
 class RawBriefSection(BaseModel):
@@ -69,4 +70,6 @@ class GenerateBriefResponse(BaseModel):
     checklist: List[DeliverablesChecklistItem]
     clarification_questions_list: List[str] = Field(default_factory=list)
     human_review_notice: str
+    model_used: Optional[str] = None
+    provider_used: Optional[str] = None
 

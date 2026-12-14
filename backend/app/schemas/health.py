@@ -19,6 +19,10 @@ class HealthResponse(BaseModel):
     version: str
     environment: str
     gemini_configured: bool
+    openai_configured: bool = False
+    any_ai_configured: bool = False
     message: str
     limits: MvpLimits
+    database_backend: str = "sqlite"
+    database_ready: bool = True
 

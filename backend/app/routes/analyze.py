@@ -8,8 +8,8 @@ Input Validation (Pydantic) -> Gemini Extraction -> Evidence & Status Validation
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.schemas.requirements import AnalyzeRequest, AnalyzeResponse
+from app.services.ai_provider import AIProviderError
 from app.services.evidence_validator import EvidenceValidator
-from app.services.gemini_client import GeminiError
 from app.services.requirement_extractor import RequirementExtractor
 from app.routes.auth import current_user
 
@@ -40,16 +40,20 @@ def analyze_client_request(
     verified against `payload.client_request`, and Missing items never carry quotes.
     """
     try:
-        raw_output = extractor.extract(
+        raw_output, meta = extractor.extract_with_meta(
             client_request=payload.client_request,
             mode=payload.mode,
+            model_id=payload.model_id,
         )
-    except GeminiError as exc:
+    except AIProviderError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    return validator.validate(
+    response = validator.validate(
         original_request=payload.client_request,
         mode=payload.mode,
         raw_output=raw_output,
     )
+    response.model_used = meta.model_id if meta else payload.model_id
+    response.provider_used = meta.provider if meta else None
+    return response
 

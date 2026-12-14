@@ -71,6 +71,7 @@ class GenerateClarificationsRequest(BaseModel):
     requirements: List[RequirementRecord]
     round_number: int = Field(default=1, ge=1, le=3)
     previous_answers: List[ClarificationAnswerRecord] = Field(default_factory=list)
+    model_id: Optional[str] = None
 
 
 class GenerateClarificationsResponse(BaseModel):
@@ -79,6 +80,8 @@ class GenerateClarificationsResponse(BaseModel):
     round_number: int
     max_rounds: int = 3
     questions: List[ClarificationQuestion]
+    model_used: Optional[str] = None
+    provider_used: Optional[str] = None
 
 
 class ApplyClarificationsRequest(BaseModel):

@@ -11,7 +11,7 @@ Enforces BriefReady's Step 5 & Step 6 rules:
 """
 
 import re
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import ValidationError
 
@@ -31,8 +31,10 @@ from app.schemas.requirements import (
     RequirementStatus,
     SourceType,
 )
+from app.services.ai_provider import AIProviderResponse, invoke_ai_json
+from app.services.ai_router import AIRouter
 from app.services.evidence_validator import compute_completeness
-from app.services.gemini_client import GeminiClient, GeminiResponseError
+from app.services.gemini_client import GeminiResponseError
 
 MAX_QUESTIONS_PER_ROUND = 4
 
@@ -71,23 +73,26 @@ Return valid JSON matching:
 class ClarificationService:
     """Handles generating clarification questions and validating user updates."""
 
-    def __init__(self, gemini_client: Optional[GeminiClient] = None) -> None:
-        self.gemini_client = gemini_client or GeminiClient()
+    def __init__(self, gemini_client: Optional[Any] = None) -> None:
+        self.gemini_client = gemini_client or AIRouter()
 
-    def generate_questions(
+    def generate_questions_with_meta(
         self, payload: GenerateClarificationsRequest
-    ) -> GenerateClarificationsResponse:
-        """Generate up to 4 prioritised questions for Unclear/Missing items."""
+    ) -> Tuple[GenerateClarificationsResponse, Optional[AIProviderResponse]]:
+        """Generate up to 4 prioritised questions and return provider metadata."""
         unresolved = [
             req
             for req in payload.requirements
             if req.status != RequirementStatus.CONFIRMED
         ]
         if not unresolved:
-            return GenerateClarificationsResponse(
-                round_number=payload.round_number,
-                max_rounds=3,
-                questions=[],
+            return (
+                GenerateClarificationsResponse(
+                    round_number=payload.round_number,
+                    max_rounds=3,
+                    questions=[],
+                ),
+                None,
             )
 
         answered_ids = {
@@ -102,10 +107,13 @@ class ClarificationService:
         if not candidates:
             candidates = [req for req in unresolved if req.id not in answered_ids]
         if not candidates:
-            return GenerateClarificationsResponse(
-                round_number=payload.round_number,
-                max_rounds=3,
-                questions=[],
+            return (
+                GenerateClarificationsResponse(
+                    round_number=payload.round_number,
+                    max_rounds=3,
+                    questions=[],
+                ),
+                None,
             )
 
         unresolved_by_id: Dict[str, RequirementRecord] = {
@@ -131,10 +139,12 @@ class ClarificationService:
             f"Unresolved requirements:\n{candidate_summary}"
         )
 
-        raw_dict = self.gemini_client.generate_json(
+        raw_dict, meta = invoke_ai_json(
+            self.gemini_client,
             system_instruction=CLARIFICATION_SYSTEM_INSTRUCTION,
             user_prompt=user_prompt,
             temperature=0.1,
+            model_id=payload.model_id,
         )
 
         try:
@@ -168,7 +178,7 @@ class ClarificationService:
             if len(questions) >= MAX_QUESTIONS_PER_ROUND:
                 break
 
-        # Fallback if Gemini returned invalid/unmatched requirement IDs
+        # Fallback if AI returned invalid/unmatched requirement IDs
         if not questions:
             priority_rank = {
                 PriorityLevel.HIGH: 0,
@@ -194,11 +204,23 @@ class ClarificationService:
                     )
                 )
 
-        return GenerateClarificationsResponse(
-            round_number=payload.round_number,
-            max_rounds=3,
-            questions=questions,
+        return (
+            GenerateClarificationsResponse(
+                round_number=payload.round_number,
+                max_rounds=3,
+                questions=questions,
+                model_used=meta.model_id if meta else payload.model_id,
+                provider_used=meta.provider if meta else None,
+            ),
+            meta,
         )
+
+    def generate_questions(
+        self, payload: GenerateClarificationsRequest
+    ) -> GenerateClarificationsResponse:
+        """Generate up to 4 prioritised questions for Unclear/Missing items."""
+        response, _ = self.generate_questions_with_meta(payload)
+        return response
 
     def apply_answers(
         self, payload: ApplyClarificationsRequest

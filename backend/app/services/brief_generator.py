@@ -6,7 +6,7 @@ clarifications. Unclear and Missing items are consolidated into Unresolved
 Decisions and Client Clarification Questions marked "To be confirmed".
 """
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import ValidationError
 
@@ -18,7 +18,9 @@ from app.schemas.brief import (
     RawBriefOutput,
 )
 from app.schemas.requirements import RequirementRecord, RequirementStatus, UserMode
-from app.services.gemini_client import GeminiClient, GeminiResponseError
+from app.services.ai_provider import invoke_ai_json
+from app.services.ai_router import AIRouter
+from app.services.gemini_client import GeminiResponseError
 
 REQUIRED_SECTION_TITLES = [
     "Project overview",
@@ -68,10 +70,10 @@ Return valid JSON only.
 
 
 class BriefGenerator:
-    """Calls Gemini to structure a brief, then deterministically validates every section."""
+    """Calls the configured AI provider to structure a brief, then deterministically validates every section."""
 
-    def __init__(self, gemini_client: Optional[GeminiClient] = None) -> None:
-        self.gemini_client = gemini_client or GeminiClient()
+    def __init__(self, gemini_client: Optional[Any] = None) -> None:
+        self.gemini_client = gemini_client or AIRouter()
 
     def generate(self, payload: GenerateBriefRequest) -> GenerateBriefResponse:
         """Generate and validate the 10-section brief and deliverables checklist."""
@@ -115,18 +117,31 @@ class BriefGenerator:
             f"Unresolved items (MUST be marked 'To be confirmed'):\n{unresolved_items}"
         )
 
-        raw_dict = self.gemini_client.generate_json(
-            system_instruction=BRIEF_SYSTEM_INSTRUCTION,
-            user_prompt=user_prompt,
-            temperature=0.1,
-        )
-
-        try:
-            parsed = RawBriefOutput.model_validate(raw_dict)
-        except ValidationError as exc:
-            raise GeminiResponseError(
-                "AI brief output did not match the expected schema."
-            ) from exc
+        for attempt in range(2):
+            instruction = BRIEF_SYSTEM_INSTRUCTION
+            if attempt:
+                instruction += (
+                    '\n\nYour previous response had an invalid structure. '
+                    'Return a JSON object with project_title as a string, sections as '
+                    'an array of objects containing string title and content fields, '
+                    'and checklist as an array of objects with string title, category, '
+                    'and status_note fields. Do not use arrays or objects for text fields.'
+                )
+            raw_dict, meta = invoke_ai_json(
+                self.gemini_client,
+                system_instruction=instruction,
+                user_prompt=user_prompt,
+                temperature=0.1,
+                model_id=payload.model_id,
+            )
+            try:
+                parsed = RawBriefOutput.model_validate(raw_dict)
+                break
+            except ValidationError as exc:
+                if attempt:
+                    raise GeminiResponseError(
+                        "The AI returned an invalid brief twice. Please try generating it again."
+                    ) from exc
 
         sections = self._normalize_sections(parsed, unresolved)
         clarification_questions_list = self._build_clarification_questions_list(
@@ -141,6 +156,8 @@ class BriefGenerator:
             checklist=checklist,
             clarification_questions_list=clarification_questions_list,
             human_review_notice=HUMAN_REVIEW_NOTICE,
+            model_used=meta.model_id if meta else payload.model_id,
+            provider_used=meta.provider if meta else None,
         )
 
     @staticmethod

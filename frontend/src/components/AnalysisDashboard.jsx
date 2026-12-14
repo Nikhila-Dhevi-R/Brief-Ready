@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import EvidenceExplorer from './EvidenceExplorer.jsx'
 
 const STATUS_TABS = ['All', 'Confirmed', 'Unclear', 'Missing']
 
@@ -59,6 +60,8 @@ export default function AnalysisDashboard({
     <section className="space-y-6">
       {/* Completeness Indicator + Trust Guidance */}
       <div className="analysis-summary"><div className="summary-ring" role="img" aria-label={`${completeness.score_percent}% of identified requirements confirmed`} style={{'--score':`${completeness.score_percent}%`}}><span>{completeness.score_percent}%</span></div><div className="summary-body"><span className="section-kicker">REQUIREMENT ANALYSIS</span><h2>Clarity at a glance</h2><p>{completeness.guidance_note}</p><div className="summary-segments" aria-label="Requirement classifications">{[['confirmed_count','#047857'],['unclear_count','#d97706'],['missing_count','#dc2626']].map(([key,color]) => <span key={key} style={{width:`${completeness.total_count ? completeness[key] / completeness.total_count * 100 : 0}%`,background:color}} />)}</div><div className="summary-counts"><span><i className="confirmed-dot" /> {completeness.confirmed_count} Confirmed</span><span><i className="unclear-dot" /> {completeness.unclear_count} Unclear</span><span><i className="missing-dot" /> {completeness.missing_count} Missing</span></div></div></div>
+
+      <EvidenceExplorer analysis={analysis} onClarify={onStartClarification} />
 
       {/* Preserved Original Request + Vague Terms */}
       <div className="rounded-2xl border border-sand bg-linen/70 p-5">
@@ -128,7 +131,7 @@ export default function AnalysisDashboard({
             <button
               type="button"
               onClick={onStartClarification}
-              className="rounded-lg border border-amberMuted bg-champagne/70 px-4 py-2 text-xs font-semibold text-charcoal transition-colors hover:bg-champagne"
+              className="rounded-xl bg-emerald-800 px-6 py-4 text-base font-bold text-white shadow-lg ring-4 ring-emerald-100 transition hover:bg-emerald-900 focus:ring-emerald-300"
             >
               Clarify {unresolvedCount} Unresolved Items →
             </button>
@@ -137,7 +140,7 @@ export default function AnalysisDashboard({
             <button
               type="button"
               onClick={onProceedToBrief}
-              className="rounded-lg bg-mutedNavy px-4 py-2 text-xs font-medium text-ivory transition-colors hover:bg-charcoal"
+              className="rounded-xl bg-mutedNavy px-6 py-4 text-base font-bold text-ivory transition-colors hover:bg-charcoal"
             >
               Go to Brief →
             </button>

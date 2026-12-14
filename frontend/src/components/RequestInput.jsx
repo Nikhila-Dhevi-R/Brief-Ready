@@ -76,6 +76,7 @@ export default function RequestInput({
       </div>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+        {isAnalyzing && <div className="clarity-engine" role="status" aria-live="polite"><div><strong>Clarity Engine is analysing your request</strong><p>Looking for stated requirements and decisions that need your input. This may take a moment.</p></div><span className="clarity-engine-loader" aria-hidden="true" /></div>}
         <div>
           <label htmlFor="client-request-input" className="sr-only">
             Client project request

@@ -64,6 +64,10 @@ class AnalyzeRequest(BaseModel):
         default=UserMode.FREELANCER,
         description="Working mode: freelancer or small_team.",
     )
+    model_id: Optional[str] = Field(
+        default=None,
+        description="Optional AI model identifier from /api/models (uses default if omitted).",
+    )
 
     @field_validator("client_request")
     @classmethod
@@ -137,4 +141,6 @@ class AnalyzeResponse(BaseModel):
     vague_terms_detected: List[str]
     completeness: CompletenessSummary
     warnings: List[str] = Field(default_factory=list)
+    model_used: Optional[str] = None
+    provider_used: Optional[str] = None
 

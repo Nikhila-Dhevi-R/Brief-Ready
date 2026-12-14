@@ -13,6 +13,7 @@ export const MAX_CLARIFICATION_ROUNDS = 3
 const ACTIVE_SESSION_KEY = 'briefready_active_session_v1'
 const SAVED_DRAFTS_KEY = 'briefready_saved_drafts_v1'
 const DAILY_USAGE_KEY = 'briefready_daily_usage_v1'
+const PREFERRED_MODEL_KEY = 'briefready_preferred_model_v1'
 
 function safeJsonParse(raw, fallback) {
   if (!raw) return fallback
@@ -122,5 +123,16 @@ export function deleteDraftFromLibrary(draftId) {
   const next = listSavedDrafts().filter((item) => item.id !== draftId)
   localStorage.setItem(SAVED_DRAFTS_KEY, JSON.stringify(next))
   return next
+}
+
+// --- Preferred AI Model ---
+
+export function loadPreferredModelId() {
+  return localStorage.getItem(PREFERRED_MODEL_KEY) || ''
+}
+
+export function savePreferredModelId(modelId) {
+  if (modelId) localStorage.setItem(PREFERRED_MODEL_KEY, modelId)
+  else localStorage.removeItem(PREFERRED_MODEL_KEY)
 }
 

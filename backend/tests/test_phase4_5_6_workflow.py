@@ -1,6 +1,7 @@
 """Tests for Phases 4, 5, and 6: Clarifications, Brief Generation, Limits, and E2E Flow."""
 
 from fastapi.testclient import TestClient
+import pytest
 
 from app.main import app
 from app.routes.analyze import get_requirement_extractor
@@ -202,8 +203,6 @@ def test_apply_clarifications_preserves_original_and_revalidates_vague_answers()
 
 
 def test_end_to_end_pipeline_analyze_clarify_and_generate_brief() -> None:
-    from app.routes.auth import current_user
-    app.dependency_overrides[current_user] = lambda: {'name': 'Test'}
     app.dependency_overrides[get_requirement_extractor] = lambda: RequirementExtractor(
         gemini_client=StubGeminiClient(
             {
@@ -337,3 +336,40 @@ def test_end_to_end_pipeline_analyze_clarify_and_generate_brief() -> None:
         assert "Human Review Required" in brief["human_review_notice"]
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def authenticated_workflow():
+    from app.routes.auth import current_user
+    app.dependency_overrides[current_user] = lambda: {'name': 'Test'}
+    yield
+    app.dependency_overrides.clear()
+
+class SequenceBriefClient:
+    def __init__(self, outputs):
+        self.outputs = iter(outputs)
+        self.calls = []
+
+    def generate_json(self, system_instruction, user_prompt, temperature=0.1):
+        self.calls.append((system_instruction, user_prompt))
+        return next(self.outputs)
+
+
+def test_brief_retries_schema_mismatch_and_returns_validated_result():
+    provider = SequenceBriefClient([
+        {'project_title': 'Example', 'sections': [{'title': 'Project overview', 'content': ['A list instead of text']}], 'checklist': []},
+        {'project_title': 'Example', 'sections': [{'title': 'Project overview', 'content': 'A shopping website.'}], 'checklist': []},
+    ])
+    app.dependency_overrides[get_brief_generator] = lambda: BriefGenerator(gemini_client=provider)
+    response = client.post('/api/brief/generate', json={'original_request': SAMPLE_REQUEST, 'mode': 'freelancer', 'requirements': [], 'clarification_history': []})
+    assert response.status_code == 200, response.text
+    assert response.json()['sections'][0]['content'] == 'A shopping website.'
+    assert len(provider.calls) == 2
+
+
+def test_brief_rejects_invalid_output_after_one_retry():
+    provider = SequenceBriefClient([{'sections': 'invalid'}, {'sections': 'invalid'}])
+    app.dependency_overrides[get_brief_generator] = lambda: BriefGenerator(gemini_client=provider)
+    response = client.post('/api/brief/generate', json={'original_request': SAMPLE_REQUEST, 'mode': 'freelancer', 'requirements': [], 'clarification_history': []})
+    assert response.status_code == 502
+    assert len(provider.calls) == 2

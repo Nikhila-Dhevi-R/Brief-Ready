@@ -6,12 +6,14 @@ requirements reflect either Freelancer or Small Development Team priorities,
 and parses the AI output into `RawAnalysisOutput` before evidence validation.
 """
 
-from typing import Optional
+from typing import Any, Optional, Tuple
 
 from pydantic import ValidationError
 
 from app.schemas.requirements import RawAnalysisOutput, UserMode
-from app.services.gemini_client import GeminiClient, GeminiResponseError
+from app.services.ai_provider import AIProviderResponse, invoke_ai_json
+from app.services.ai_router import AIRouter
+from app.services.gemini_client import GeminiResponseError
 
 
 MODE_PRIORITIES = {
@@ -70,13 +72,18 @@ Return valid JSON matching this exact structure:
 
 
 class RequirementExtractor:
-    """Calls Gemini to extract structured requirements from a raw client request."""
+    """Calls the configured AI provider to extract structured requirements."""
 
-    def __init__(self, gemini_client: Optional[GeminiClient] = None) -> None:
-        self.gemini_client = gemini_client or GeminiClient()
+    def __init__(self, gemini_client: Optional[Any] = None) -> None:
+        self.gemini_client = gemini_client or AIRouter()
 
-    def extract(self, client_request: str, mode: UserMode) -> RawAnalysisOutput:
-        """Extract raw requirements using Gemini and validate the JSON shape."""
+    def extract_with_meta(
+        self,
+        client_request: str,
+        mode: UserMode,
+        model_id: Optional[str] = None,
+    ) -> Tuple[RawAnalysisOutput, Optional[AIProviderResponse]]:
+        """Extract raw requirements using the selected model and return provider metadata."""
         mode_guidance = MODE_PRIORITIES[mode].strip()
         user_prompt = (
             f"{mode_guidance}\n\n"
@@ -85,10 +92,12 @@ class RequirementExtractor:
             f"CLIENT REQUEST:\n\"\"\"\n{client_request}\n\"\"\""
         )
 
-        raw_dict = self.gemini_client.generate_json(
+        raw_dict, meta = invoke_ai_json(
+            self.gemini_client,
             system_instruction=SYSTEM_INSTRUCTION,
             user_prompt=user_prompt,
             temperature=0.1,
+            model_id=model_id,
         )
 
         try:
@@ -103,4 +112,18 @@ class RequirementExtractor:
                 "AI analysis returned zero requirement items. Please try again."
             )
 
+        return parsed, meta
+
+    def extract(
+        self,
+        client_request: str,
+        mode: UserMode,
+        model_id: Optional[str] = None,
+    ) -> RawAnalysisOutput:
+        """Extract raw requirements using the selected model and validate JSON shape."""
+        parsed, _ = self.extract_with_meta(
+            client_request=client_request,
+            mode=mode,
+            model_id=model_id,
+        )
         return parsed

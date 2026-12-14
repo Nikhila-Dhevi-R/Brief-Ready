@@ -1,0 +1,18 @@
+import React, { useState } from 'react'
+import { findEvidence } from '../utils/evidence.js'
+
+function EvidenceText({ original, quote }) {
+  const match = findEvidence(original, quote)
+  if (!match) return <>{original}</>
+  return <>{original.slice(0, match.start)}<mark>{original.slice(match.start, match.end)}</mark>{original.slice(match.end)}</>
+}
+
+export default function EvidenceExplorer({ analysis, onClarify }) {
+  const [selectedId, setSelectedId] = useState(null)
+  const [view, setView] = useState('list')
+  const selected = analysis.requirements.find(item => item.id === selectedId)
+  const original = analysis.original_request || ''
+  const quote = selected?.source_quote || ''
+  const matches = findEvidence(original, quote)
+  return <section className="evidence-explorer" aria-labelledby="evidence-heading"><div className="evidence-heading"><div><span className="eyebrow-label">THE EVIDENCE</span><h3 id="evidence-heading">See where clarity comes from.</h3><p>Select a requirement to trace it back to the original request.</p></div><div className="evidence-switch" aria-label="Requirement view"><button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button><button type="button" aria-pressed={view === 'constellation'} onClick={() => setView('constellation')}>Constellation</button></div></div><div className="evidence-layout"><div className="source-panel"><div className="panel-label"><span>01 / ORIGINAL REQUEST</span><span>Verbatim</span></div><p><EvidenceText original={original} quote={quote}/></p><div className="source-help">{selected ? matches ? 'Highlighted text matches this requirement’s source.' : 'No matching original quote is available for this item.' : 'Choose a requirement to see its evidence.'}</div></div><div className="explorer-panel"><div className="panel-label"><span>02 / REQUIREMENTS</span><span>{analysis.requirements.length} identified</span></div>{view === 'list' ? <div className="explorer-list">{analysis.requirements.map(item => <button type="button" key={item.id} aria-pressed={selectedId === item.id} className={`explorer-item ${selectedId === item.id ? 'is-selected' : ''}`} onClick={() => setSelectedId(item.id)}><span className={`explorer-dot ${item.status.toLowerCase()}`}/><span><strong>{item.requirement}</strong><small>{item.category} · {item.status}</small></span><span aria-hidden="true">↗</span></button>)}</div> : <div className="constellation" aria-label="Requirements grouped by status">{['Confirmed','Unclear','Missing'].map(status => <div key={status} className="constellation-group"><h4>{status}</h4><div>{analysis.requirements.filter(item => item.status === status).map(item => <button type="button" key={item.id} aria-pressed={selectedId === item.id} onClick={() => setSelectedId(item.id)} className={`constellation-node ${status.toLowerCase()}`}>{item.requirement}</button>)}{!analysis.requirements.some(item => item.status === status) && <span className="constellation-empty">No items</span>}</div></div>)}</div>}{selected && <div className="evidence-detail" aria-live="polite"><div><span>{selected.status} · {selected.priority} priority</span><strong>{selected.requirement}</strong>{selected.user_answer && <p><b>Your clarification:</b> {selected.user_answer}</p>}{selected.ambiguity_reason && <p>{selected.ambiguity_reason}</p>}</div>{selected.status !== 'Confirmed' && <button type="button" onClick={onClarify}>Clarify →</button>}</div>}</div></div><p className="evidence-footnote">Status is based on the request and your clarifications. Review every decision before treating it as agreed scope.</p></section>
+}

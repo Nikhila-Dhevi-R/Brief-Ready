@@ -22,6 +22,20 @@ import {
   sendPromptChat,
   getCurrentUser,
   signOut,
+  getModelCatalog,
+  compareModels,
+  listProjects,
+  createProject,
+  getProject,
+  updateProject,
+  listProjectVersions,
+  inviteProjectMember,
+  addProjectProgress,
+  getProjectHandover,
+  downloadProjectHandoverPdf,
+  joinTeamByCode,
+  getModelPreference,
+  saveModelPreference,
 } from './services/api.js'
 import {
   clearActiveSession,
@@ -33,7 +47,15 @@ import {
   MAX_CLARIFICATION_ROUNDS,
   saveActiveSession,
   saveDraftToLibrary,
+  loadPreferredModelId,
+  savePreferredModelId,
 } from './utils/storage.js'
+import ModelSettings from './components/ModelSettings.jsx'
+import ModelComparison from './components/ModelComparison.jsx'
+import ProjectDocumentation from './components/ProjectDocumentation.jsx'
+import TeamCollaboration from './components/TeamCollaboration.jsx'
+import LandingPage from './components/LandingPage.jsx'
+import WorkspaceSidebar from './components/WorkspaceSidebar.jsx'
 
 const WORKFLOW_STEPS = [
   { id: 'input', label: 'Mode & Request' },
@@ -113,8 +135,20 @@ export default function App() {
   const [reviewedRequirements, setReviewedRequirements] = useState(savedSession?.reviewedRequirements || {})
   const [finalView, setFinalView] = useState(savedSession?.activeStep === 'checklist' ? 'checklist' : 'brief')
   const projectVersion = useRef(0)
+  const [modelCatalog, setModelCatalog] = useState(null)
+  const [preferredModelId, setPreferredModelId] = useState(() => loadPreferredModelId())
+  const [requestModelId, setRequestModelId] = useState('')
+  const [showModelComparison, setShowModelComparison] = useState(false)
+  const [centralProjects, setCentralProjects] = useState([])
+  const [activeCentralProject, setActiveCentralProject] = useState(null)
+  const [projectWorkspaceError, setProjectWorkspaceError] = useState('')
+  const [joinCode, setJoinCode] = useState('')
+  const [joinNotice, setJoinNotice] = useState('')
+  const [isJoiningTeam, setIsJoiningTeam] = useState(false)
+  const [showTeamCollaboration, setShowTeamCollaboration] = useState(false)
+  const effectiveModelId = requestModelId || preferredModelId || modelCatalog?.default_model_id || undefined
 
-  useEffect(() => { getCurrentUser().then(setUser).catch(() => setUser(null)).finally(() => setAuthChecking(false)) }, [])
+  useEffect(() => { getCurrentUser().then((account) => { setUser(account); listProjects().then((result) => setCentralProjects(result.projects || [])).catch(() => setCentralProjects([])); getModelPreference().then((result) => { if (result.model_id) { setPreferredModelId(result.model_id); savePreferredModelId(result.model_id) } }).catch(() => { }) }).catch(() => setUser(null)).finally(() => setAuthChecking(false)) }, [])
 
   useEffect(() => {
     if (activeStep !== 'brief' || !analysis || !user) return
@@ -123,13 +157,13 @@ export default function App() {
     setPromptError('')
     if (!analysis.requirements.some(item => item.status === 'Confirmed')) { setPromptLoading(false); return }
     setPromptLoading(true)
-    generatePrompt(analysis.requirements).then(result => {
+    generatePrompt(analysis.requirements, effectiveModelId).then(result => {
       if (!cancelled) setPromptText(result.prompt)
     }).catch(error => {
       if (!cancelled) { setPromptError(error.message); setPromptText(confirmedPrompt(analysis.requirements)) }
     }).finally(() => { if (!cancelled) setPromptLoading(false) })
     return () => { cancelled = true }
-  }, [activeStep, analysis, user])
+  }, [activeStep, analysis, user, effectiveModelId])
 
   const verifyBackend = useCallback(async () => {
     setBackendStatus({ state: 'checking', data: null, error: null })
@@ -187,6 +221,8 @@ export default function App() {
   ])
 
   const handleNewProject = () => {
+    setActiveCentralProject(null)
+    setShowTeamCollaboration(false)
     setReviewedRequirements({})
     setPromptEdits(null)
     setEditingPrompt(false)
@@ -289,6 +325,7 @@ export default function App() {
       const result = await analyzeClientRequest({
         clientRequest,
         mode: selectedMode,
+        modelId: effectiveModelId,
       })
       projectVersion.current += 1
       setReviewedRequirements({})
@@ -317,7 +354,7 @@ export default function App() {
     }
   }
 
-  const handleGenerateClarificationRound = async (roundNum) => {
+  const handleGenerateClarificationRound = async (roundNum, updatedAnalysis = analysis, previousAnswers = answerHistory) => {
     if (!analysis) return
     if (roundNum > MAX_CLARIFICATION_ROUNDS) {
       setClarificationError(
@@ -331,11 +368,12 @@ export default function App() {
 
     try {
       const res = await generateClarifications({
-        originalRequest: analysis.original_request,
-        mode: analysis.mode,
-        requirements: analysis.requirements,
+        originalRequest: updatedAnalysis.original_request,
+        mode: updatedAnalysis.mode,
+        requirements: updatedAnalysis.requirements,
         roundNumber: roundNum,
-        previousAnswers: answerHistory,
+        previousAnswers,
+        modelId: effectiveModelId,
       })
       setActiveQuestions(res.questions || [])
       setClarificationRound(res.round_number)
@@ -350,6 +388,7 @@ export default function App() {
 
   const handleStartClarification = () => {
     setActiveStep('clarify')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
     if (
       activeQuestions.length === 0 &&
       clarificationRound <= MAX_CLARIFICATION_ROUNDS
@@ -402,7 +441,14 @@ export default function App() {
       if (isActiveRoundSubmission) {
         const remainingQuestions = activeQuestions.filter(q => !submittedAnswers.some(ans => ans.question_id === q.id))
         setActiveQuestions(remainingQuestions)
-        if (!remainingQuestions.length) setClarificationRound((r) => Math.min(r + 1, MAX_CLARIFICATION_ROUNDS + 1))
+        if (!remainingQuestions.length) {
+          const nextRound = Math.min(clarificationRound + 1, MAX_CLARIFICATION_ROUNDS + 1)
+          setClarificationRound(nextRound)
+          if (nextRound === 2 && result.requirements.some(item => item.status !== 'Confirmed')) {
+            const combinedAnswers = [...answerHistory.filter(old => !submittedAnswers.some(item => item.question_id === old.question_id)), ...submittedAnswers]
+            handleGenerateClarificationRound(nextRound, { ...analysis, requirements: result.requirements }, combinedAnswers)
+          }
+        }
       }
 
       if (briefGenerationCount > 0) {
@@ -430,6 +476,7 @@ export default function App() {
         mode: analysis.mode,
         requirements: analysis.requirements,
         clarificationHistory: answerHistory,
+        modelId: effectiveModelId,
       })
       setBrief(generated)
       setBriefGenerationCount((count) => count + 1)
@@ -438,6 +485,67 @@ export default function App() {
       setBriefError(err.message || 'Unable to generate the project brief.')
     } finally {
       setIsGeneratingBrief(false)
+    }
+  }
+
+  const buildCentralDocument = () => ({
+    projectOverview: brief?.sections?.find((section) => section.title === 'Project overview')?.content || '',
+    originalClientRequest: analysis?.original_request || clientRequest || '',
+    confirmedRequirements: (analysis?.requirements || []).filter((item) => item.status === 'Confirmed'),
+    unclearRequirements: (analysis?.requirements || []).filter((item) => item.status === 'Unclear'),
+    missingInformation: (analysis?.requirements || []).filter((item) => item.status === 'Missing'),
+    clarificationResponses: answerHistory || [],
+    approvedBrief: brief || {},
+    deliverablesChecklist: brief?.checklist || [],
+    developmentProgress: [],
+    technicalDecisions: [],
+    pendingTasks: [],
+    importantDiscussions: chatHistory || [],
+  })
+
+  const handleSaveCentralProject = async () => {
+    setProjectWorkspaceError('')
+    try {
+      const title = brief?.project_title || clientRequest?.slice(0, 80) || 'Untitled project'
+      const created = await createProject({ title, document: buildCentralDocument() })
+      setCentralProjects((current) => [created, ...current.filter((item) => item.id !== created.id)])
+      setActiveCentralProject(created)
+    } catch (err) { setProjectWorkspaceError(err.message) }
+  }
+
+  const refreshCentralProjectsList = async () => {
+    const result = await listProjects()
+    const projects = result.projects || []
+    setCentralProjects(projects)
+    return projects
+  }
+
+  const refreshCentralProject = async (projectId) => {
+    const refreshed = await getProject(projectId)
+    setActiveCentralProject(refreshed)
+    setCentralProjects((current) => [refreshed, ...current.filter((item) => item.id !== refreshed.id)])
+    return refreshed
+  }
+
+  const handleJoinTeamWithCode = async () => {
+    const trimmed = joinCode.trim()
+    if (!trimmed) return
+    setIsJoiningTeam(true)
+    setProjectWorkspaceError('')
+    setJoinNotice('')
+    try {
+      const joined = await joinTeamByCode(trimmed)
+      setJoinCode('')
+      const projects = await refreshCentralProjectsList()
+      const firstSharedId = joined.projects?.[0]?.id || projects[0]?.id
+      if (firstSharedId) {
+        await refreshCentralProject(firstSharedId)
+      }
+      setJoinNotice(`Joined workspace "${joined.workspace_name}" as ${joined.role}.`)
+    } catch (err) {
+      setProjectWorkspaceError(err.message)
+    } finally {
+      setIsJoiningTeam(false)
     }
   }
 
@@ -458,7 +566,7 @@ export default function App() {
     setChatBusy(true)
     setChatError('')
     try {
-      const result = await sendPromptChat({ originalRequest: analysis.original_request, requirements: analysis.requirements, history: chatHistory, message })
+      const result = await sendPromptChat({ originalRequest: analysis.original_request, requirements: analysis.requirements, history: chatHistory, message, modelId: effectiveModelId })
       if (version !== projectVersion.current) return false
       setAnalysis(prev => JSON.stringify(prev.requirements) === JSON.stringify(result.requirements) ? prev : { ...prev, requirements: result.requirements, completeness: result.completeness })
       setChatHistory(prev => [...prev, { role: 'user', content: message }, { role: 'assistant', content: result.reply }])
@@ -470,115 +578,205 @@ export default function App() {
     } finally { setChatBusy(false) }
   }
 
+  useEffect(() => {
+    getModelCatalog().then((catalog) => {
+      setModelCatalog(catalog)
+      const availableIds = new Set((catalog.models || []).map((model) => model.id))
+      setPreferredModelId((current) => {
+        const next = current && availableIds.has(current) ? current : (catalog.default_model_id || '')
+        savePreferredModelId(next)
+        return next
+      })
+    }).catch(() => setModelCatalog(null))
+  }, [])
+
+  // Effective model is derived near the model state declarations above.
+
   return (
-    showAuth ? <AuthPage onBack={() => { setShowAuth(false); setResumeAnalysis(false) }} onSuccess={(account) => { setUser(account); setShowAuth(false); if (resumeAnalysis) handleAnalyzeRequest(account); setResumeAnalysis(false) }} /> : showHero ? <div className="hero-page"><nav className="hero-nav"><BrandMark /><div className="hero-nav-actions">{!authChecking && !user && <button type="button" onClick={() => { setResumeAnalysis(false); setShowAuth(true) }}>Sign in / Sign up</button>}<button onClick={() => setShowHero(false)}>Explore BriefReady →</button></div></nav><main className="hero-main"><div className="hero-copy"><p className="hero-kicker">A clearer way to begin</p><h1>Less guesswork.<br/>More clarity<span>.</span></h1><p>Turn scattered client requests into briefs you can build with confidence.</p><button onClick={() => setShowHero(false)}>Explore BriefReady <span>→</span></button><small>AI-assisted insights. Human-led decisions.</small></div><div className="hero-art" role="img" aria-label="A request transformed into confirmed requirements, needs clarity and open decisions" /></main><section className="hero-bottom"><span>01 &nbsp; ANALYSE</span><span>02 &nbsp; CLARIFY</span><span>03 &nbsp; BUILD WITH CONFIDENCE</span></section></div> :
-    <div className="app-shell text-charcoal">
-      <Header
-        backendStatus={backendStatus}
-        savedDraftsCount={savedDrafts.length}
-        showDrafts={showDrafts}
-        onToggleDrafts={() => setShowDrafts((v) => !v)}
-        onNewProject={handleNewProject}
-        user={user}
-        authChecking={authChecking}
-        onSignIn={() => { setResumeAnalysis(false); setShowAuth(true) }}
-      />
+    showAuth ? <AuthPage onBack={() => { setShowAuth(false); setResumeAnalysis(false) }} onSuccess={(account) => { setUser(account); setShowAuth(false); refreshCentralProjectsList().catch(() => setCentralProjects([])); getModelPreference().then((result) => { if (result.model_id) { setPreferredModelId(result.model_id); savePreferredModelId(result.model_id) } }).catch(() => { }); if (resumeAnalysis) handleAnalyzeRequest(account); setResumeAnalysis(false) }} /> : showHero ? <LandingPage onStart={() => { setShowHero(false); window.scrollTo(0, 0) }} onSignIn={() => { setResumeAnalysis(false); setShowAuth(true) }} user={user} authChecking={authChecking} /> :
+      <div className="app-shell text-charcoal">
+        <WorkspaceSidebar projects={centralProjects} activeProject={activeCentralProject} onNewProject={handleNewProject} onDrafts={() => setShowDrafts(v => !v)} draftCount={savedDrafts.length} user={user} onSignIn={() => { setResumeAnalysis(false); setShowAuth(true) }} onOpenProject={id => { if (id) refreshCentralProject(id).catch(err => setProjectWorkspaceError(err.message)); else setActiveCentralProject(null) }} />
+        <div className="workspace-frame">
+        <Header
+          backendStatus={backendStatus}
+          savedDraftsCount={savedDrafts.length}
+          showDrafts={showDrafts}
+          onToggleDrafts={() => setShowDrafts((v) => !v)}
+          onNewProject={handleNewProject}
+          user={user}
+          authChecking={authChecking}
+          onSignIn={() => { setResumeAnalysis(false); setShowAuth(true) }}
+        />
 
-      <main className="workspace">
-        {showDrafts && (
-          <SavedDraftsPanel
-            drafts={savedDrafts}
-            activeDraftId={draftId}
-            onLoadDraft={handleLoadDraft}
-            onDeleteDraft={handleDeleteDraft}
-            onClose={() => setShowDrafts(false)}
-          />
-        )}
+        <main className="workspace">
+          {showDrafts && (
+            <SavedDraftsPanel
+              drafts={savedDrafts}
+              activeDraftId={draftId}
+              onLoadDraft={handleLoadDraft}
+              onDeleteDraft={handleDeleteDraft}
+              onClose={() => setShowDrafts(false)}
+            />
+          )}
 
-        {/* Workflow Stepper */}
-        <div className="workspace-toolbar"><nav aria-label="BriefReady workflow steps" className="workflow">
+          {/* Workflow Stepper */}
+          <div className="workspace-toolbar"><nav aria-label="BriefReady workflow steps" className="workflow">
             {WORKFLOW_STEPS.map((step, index) => {
               const disabled = step.id !== 'input' && !analysis
               const active = activeStep === step.id
               const done = Boolean(analysis) && index < WORKFLOW_STEPS.findIndex(item => item.id === activeStep)
               return (
                 <React.Fragment key={step.id}>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  aria-current={active ? 'step' : undefined}
-                  onClick={() => step.id === 'brief' ? goToBrief() : setActiveStep(step.id)}
-                  className={`workflow-step ${active ? 'is-active' : ''} ${done ? 'is-done' : ''}`}
-                >
-                  <span className="workflow-step-number">{done ? '✓' : index + 1}</span><span>{step.label}</span>
-                </button>
-                {index < WORKFLOW_STEPS.length - 1 && <span className="workflow-line" aria-hidden="true" />}</React.Fragment>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-current={active ? 'step' : undefined}
+                    onClick={() => step.id === 'brief' ? goToBrief() : setActiveStep(step.id)}
+                    className={`workflow-step ${active ? 'is-active' : ''} ${done ? 'is-done' : ''}`}
+                  >
+                    <span className="workflow-step-number">{done ? '✓' : index + 1}</span><span>{step.label}</span>
+                  </button>
+                  {index < WORKFLOW_STEPS.length - 1 && <span className="workflow-line" aria-hidden="true" />}</React.Fragment>
               )
             })}
-        </nav><div className="workspace-profile">{authChecking ? 'Checking session…' : user ? <><span className="profile-initial">{user.name?.trim().charAt(0).toUpperCase()}</span><span>{user.name}</span><button className="underline" onClick={async () => { await signOut(); setUser(null) }}>Sign out</button></> : <span>Sign in when you’re ready to analyse</span>}{analysis && <button type="button" onClick={handleSaveCurrentDraft} className="header-button">Save draft</button>}</div></div>
+          </nav><div className="workspace-profile">{authChecking ? 'Checking session…' : user ? <><span className="profile-initial">{user.name?.trim().charAt(0).toUpperCase()}</span><span className="workspace-profile-name">{user.name}</span><button className="underline workspace-signout" onClick={async () => { await signOut(); setUser(null); setCentralProjects([]); setActiveCentralProject(null); setShowTeamCollaboration(false); setJoinCode(''); setJoinNotice(''); setProjectWorkspaceError('') }}>Sign out</button></> : <span>Sign in when you’re ready to analyse</span>}{analysis && <button type="button" onClick={handleSaveCurrentDraft} className="header-button workspace-save">Save draft</button>}</div></div>
 
-        {/* Step 1 & 2: Landing Intro, Mode Selection, Client Request Input */}
-        {activeStep === 'input' && (
-          <div className="space-y-8 page-enter">
-            <section className="workspace-hero"><div className="workspace-hero-copy"><div className="workspace-hero-eyebrow">Analyse &nbsp; / &nbsp; Clarify &nbsp; / &nbsp; Create</div><h2>From vague requests to crystal-clear briefs.</h2><p>Turn scattered project details into a clear, actionable brief—while keeping questions and decisions in view.</p></div><div className="workspace-hero-art" role="img" aria-label="Illustration of a project document with a checkmark" /></section>
+          {projectWorkspaceError && <p role="alert" className="mb-4 text-sm text-red-700">{projectWorkspaceError}</p>}
+          {joinNotice && <p role="status" className="mb-4 text-sm font-medium text-emerald-800">{joinNotice}</p>}
+          {user && !activeCentralProject && (
+            <section className="mb-6 rounded-xl border border-sand bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-base font-semibold text-mutedNavy">Central project workspace</h3><p className="text-xs text-warmGrey">Keep your project details together and collaborate with your team.</p></div>{analysis && <button type="button" className="header-button header-button-primary" onClick={handleSaveCentralProject}>Save as central project</button>}</div>
+              {centralProjects.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{centralProjects.map((project) => <button key={project.id} type="button" className="header-button" onClick={() => refreshCentralProject(project.id)}>{project.title}</button>)}</div>}
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-sand pt-3">
+                <input className="min-w-[220px] flex-1 rounded-lg border border-sand px-3 py-2 text-sm" placeholder="Enter team invitation code to join" value={joinCode} onChange={(e) => setJoinCode(e.target.value)} />
+                <button type="button" className="header-button" disabled={isJoiningTeam || !joinCode.trim()} onClick={handleJoinTeamWithCode}>{isJoiningTeam ? 'Joining…' : 'Join team'}</button>
+              </div>
+            </section>
+          )}
 
-            <ModeSelector
-              selectedMode={selectedMode}
-              onSelectMode={setSelectedMode}
+          {activeCentralProject && (
+            <div className="mb-4"><button type="button" className="header-button header-button-primary" onClick={() => setShowTeamCollaboration((value) => !value)}>{showTeamCollaboration ? 'Close team collaboration' : 'Open team collaboration'}</button></div>
+          )}
+
+          {activeCentralProject && showTeamCollaboration && (
+            <TeamCollaboration
+              project={activeCentralProject}
+              onClose={() => setShowTeamCollaboration(false)}
+              onJoined={async (joined) => {
+                await refreshCentralProjectsList()
+                if (joined?.projects?.[0]?.id) {
+                  await refreshCentralProject(joined.projects[0].id)
+                }
+              }}
+              onProjectChanged={() => refreshCentralProject(activeCentralProject.id)}
             />
+          )}
 
-            <RequestInput
-              clientRequest={clientRequest}
-              onChangeRequest={setClientRequest}
-              onAnalyze={() => { if (!authChecking) handleAnalyzeRequest() }}
-              isAnalyzing={isAnalyzing}
-              errorMessage={analyzeError}
-              remainingDailyAnalyses={dailyUsage.remaining}
-              dailyLimit={dailyUsage.limit}
-              geminiConfigured={
-                backendStatus.state === 'connected'
-                  ? backendStatus.data?.gemini_configured
-                  : undefined
-              }
+          {activeCentralProject && (
+            <ProjectDocumentation
+              project={activeCentralProject}
+              onClose={() => setActiveCentralProject(null)}
+              onUpdate={async (payload) => { await updateProject(activeCentralProject.id, payload); await refreshCentralProject(activeCentralProject.id) }}
+              onProgress={async (payload) => { await addProjectProgress(activeCentralProject.id, payload); await refreshCentralProject(activeCentralProject.id) }}
+              onInvite={async (payload) => inviteProjectMember(activeCentralProject.id, payload)}
+              onLoadVersions={(id) => listProjectVersions(id)}
+              onHandover={(id) => getProjectHandover(id)}
+              onDownloadHandoverPdf={(id, markdown) => downloadProjectHandoverPdf(id, markdown)}
             />
-          </div>
-        )}
+          )}
 
-        {/* Step 4: Requirement Analysis Dashboard */}
-        {activeStep === 'analysis' && analysis && (
-          <div className="page-enter"><AnalysisDashboard
-            analysis={analysis}
-            onStartClarification={handleStartClarification}
-            onProceedToBrief={goToBrief}
-          /></div>
-        )}
+          {/* Active Workflow Content */}
+          {activeStep === 'input' && (
+            <>
+              <div className="workspace-intro"><div><span className="eyebrow-label">YOUR WORKSPACE / NEW REQUEST</span><h1>Let’s bring your project into focus.</h1><p>Start with the request you have. We’ll help you find the clarity you need.</p></div></div>
 
-        {/* Step 5 & 6: Clarification Assistant */}
-        {analysis && <div hidden={activeStep !== 'clarify'} className="clarify-workspace page-enter"><details className="guided-panel" open><summary>Guided clarification questions</summary><ClarificationAssistant
-            questions={activeQuestions}
-            currentRound={clarificationRound}
-            maxRounds={MAX_CLARIFICATION_ROUNDS}
-            answerHistory={answerHistory}
-            unresolvedCount={unresolvedCount}
-            isLoadingQuestions={isLoadingQuestions}
-            isApplyingAnswers={isApplyingAnswers}
-            errorMessage={clarificationError}
-            validationNotes={validationNotes}
-            onGenerateRound={handleGenerateClarificationRound}
-            onSubmitRoundAnswers={handleSubmitRoundAnswers}
-            onProceedToBrief={goToBrief}
-          /></details><section aria-label="Further clarification"><p className="mb-3 text-sm text-warmGrey">For further information or additional details, use the chatbot below.</p><PromptChat history={chatHistory} busy={chatBusy} error={chatError} onSend={handleChatMessage} backendStatus={backendStatus} /></section></div>}
+              <ModeSelector selectedMode={selectedMode} onSelectMode={setSelectedMode} />
+              <ModelSettings
+                catalog={modelCatalog}
+                preferredModelId={preferredModelId}
+                requestModelId={requestModelId}
+                onPreferredChange={(modelId) => { setPreferredModelId(modelId); savePreferredModelId(modelId); saveModelPreference(modelId).catch(() => { }) }}
+                onRequestChange={setRequestModelId}
+                onCompare={() => setShowModelComparison(true)}
+              />
+              {showModelComparison && <ModelComparison catalog={modelCatalog} clientRequest={clientRequest} mode={selectedMode} onCompare={compareModels} onClose={() => setShowModelComparison(false)} />}
+              <RequestInput
+                clientRequest={clientRequest}
+                onChangeRequest={setClientRequest}
+                onAnalyze={() => handleAnalyzeRequest()}
+                isAnalyzing={isAnalyzing}
+                errorMessage={analyzeError}
+                remainingDailyAnalyses={dailyUsage.remaining}
+                dailyLimit={dailyUsage.limit}
+                geminiConfigured={backendStatus.state === 'connected' ? backendStatus.data?.gemini_configured : undefined}
+              />
 
-        {/* Step 7 & 8: Editable Project Brief & Deliverables Checklist */}
-        {activeStep === 'brief' && analysis && (
-          <section className="page-enter"><div className="final-tabs" role="tablist" aria-label="Project review"><button role="tab" aria-selected={finalView === 'brief'} onClick={() => setFinalView('brief')}>Project brief</button><button role="tab" aria-selected={finalView === 'checklist'} onClick={() => setFinalView('checklist')}>Requirements checklist <span>{analysis.requirements.length}</span></button></div>{finalView === 'brief' ? <div className="document-panel"><div className="document-header"><div><span className="section-kicker">PROJECT DOCUMENT</span><h2>Your project prompt</h2><p>A detailed working prompt for your project.</p></div><div className="document-actions"><button className="header-button" disabled={promptLoading || (!visiblePrompt && !editingPrompt)} onClick={() => setEditingPrompt(value => !value)}>{editingPrompt ? 'Done editing' : 'Edit prompt'}</button><button className="header-button header-button-primary" disabled={promptLoading || !visiblePrompt} onClick={async () => { try { await navigator.clipboard.writeText(visiblePrompt); setPromptCopied(true); setTimeout(() => setPromptCopied(false), 2000) } catch { setPromptError('Clipboard unavailable; select and copy the prompt above.') } }}>{promptCopied ? 'Copied!' : 'Copy prompt'}</button></div></div>{promptError && <p role="alert" className="mt-3 text-sm text-red-700">Could not elaborate the prompt: {promptError} Showing your confirmed details instead.</p>}{promptEdits && promptEdits.key !== promptKey && <div className="document-update" role="status">Requirements have changed. Your edits are preserved and may not reflect the latest details. <button disabled={promptLoading || !promptText} onClick={() => { if (window.confirm('Replace your edited prompt with the newly generated version?')) { setPromptEdits(null); setEditingPrompt(false) } }}>Use updated prompt</button></div>}{editingPrompt && !promptLoading ? <><label className="sr-only" htmlFor="prompt-editor">Edit project prompt</label><textarea id="prompt-editor" className="prompt-editor" value={visiblePrompt || ''} onChange={event => setPromptEdits({ key: promptEdits?.key ?? promptKey, text: event.target.value })} /></> : <PromptDocument text={promptLoading && !promptEdits ? 'Writing your prompt…' : visiblePrompt || 'No confirmed details yet.'} />}<p className="document-notice">AI-generated briefs can include proposed details. Review the document before treating it as agreed project scope. Editing is saved with your current draft.</p></div> : <RequirementsChecklist analysis={analysis} answerHistory={answerHistory} chatHistory={chatHistory} reviewed={reviewedRequirements} onToggle={(item,checked) => setReviewedRequirements(previous => setReviewed(previous,item,checked))} onClarify={handleStartClarification} />}</section>
-        )}
-      </main>
+            </>
+          )}
+          {activeStep === 'analysis' && analysis && (
+            <AnalysisDashboard
+              analysis={analysis}
+              onStartClarification={handleStartClarification}
+              onProceedToBrief={goToBrief}
+            />
+          )}
+          {activeStep === 'clarify' && analysis && (
+            <ClarificationAssistant
+              analysis={analysis}
+              questions={activeQuestions}
+              currentRound={clarificationRound}
+              maxRounds={MAX_CLARIFICATION_ROUNDS}
+              answerHistory={answerHistory}
+              unresolvedCount={unresolvedCount}
+              isLoadingQuestions={isLoadingQuestions}
+              isApplyingAnswers={isApplyingAnswers}
+              errorMessage={clarificationError}
+              validationNotes={validationNotes}
+              onGenerateRound={handleGenerateClarificationRound}
+              onSubmitRoundAnswers={handleSubmitRoundAnswers}
+              onProceedToBrief={goToBrief}
+              chat={<PromptChat history={chatHistory || []} busy={chatBusy} error={chatError} onSend={handleChatMessage} backendStatus={backendStatus} />}
+            />
+          )}
+          {activeStep === 'brief' && analysis && (
+            <BriefWorkspace
+              brief={brief}
+              analysis={analysis}
+              answerHistory={answerHistory}
+              onUpdateBrief={setBrief}
+              onGenerateBrief={handleGenerateBrief}
+              isGeneratingBrief={isGeneratingBrief}
+              briefError={briefError}
+              briefGenerationCount={briefGenerationCount}
+              hasPendingClarificationsSinceBrief={hasPendingClarificationsSinceBrief}
+              onSaveDraft={handleSaveCurrentDraft}
+            />
+          )}
 
-      <footer className="mx-auto max-w-5xl px-4 pb-8 pt-2 text-center text-xs text-warmGrey sm:px-6">
-        BriefReady MVP · Generated project briefs require human review before
-        being treated as agreed project scope.
-      </footer>
-    </div>
+          {/* Final checklist view, shown instead of brief when active step is 'checklist' */}
+          {activeStep === 'checklist' && analysis && (
+            <RequirementsChecklist
+              analysis={analysis}
+              answerHistory={answerHistory}
+              chatHistory={chatHistory}
+              reviewed={reviewedRequirements}
+              onToggle={(item, checked) => setReviewedRequirements((previous) => setReviewed(previous, item, checked))}
+              onClarify={handleStartClarification}
+            />
+          )}
+
+          {/* Keep the brief's chat available independently of guided clarification. */}
+          {activeStep === 'brief' && (
+            <PromptChat
+              history={chatHistory || []}
+              busy={chatBusy}
+              error={chatError}
+              onSend={handleChatMessage}
+              backendStatus={backendStatus}
+            />
+          )}
+        </main>
+        </div>
+      </div>
   )
 }

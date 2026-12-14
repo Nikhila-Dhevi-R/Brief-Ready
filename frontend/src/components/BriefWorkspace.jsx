@@ -1,400 +1,47 @@
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 
-/**
- * Steps 7 & 8: Editable Project Brief, Deliverables Checklist, Copy actions,
- * and Local Storage draft saving.
- */
-export default function BriefWorkspace({
-  brief,
-  onUpdateBrief,
-  onGenerateBrief,
-  isGeneratingBrief,
-  briefError,
-  briefGenerationCount,
-  hasPendingClarificationsSinceBrief,
-  onSaveDraft,
-}) {
-  const [copiedTarget, setCopiedTarget] = useState('')
-  const [newChecklistTitle, setNewChecklistTitle] = useState('')
-  const [draftSavedNotice, setDraftSavedNotice] = useState(false)
-
-  const showCopied = (label) => {
-    setCopiedTarget(label)
-    setTimeout(() => setCopiedTarget(''), 2200)
-  }
-
-  const copyText = async (text, label) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      showCopied(label)
-    } catch {
-      // Fallback for non-HTTPS or restricted clipboard contexts
-      const textarea = document.createElement('textarea')
-      textarea.value = text
-      document.body.appendChild(textarea)
-      textarea.select()
-      document.execCommand('copy')
-      document.body.removeChild(textarea)
-      showCopied(label)
-    }
-  }
-
-  const handleCopyBrief = () => {
-    if (!brief) return
-    const formatted = [
-      `# ${brief.project_title}`,
-      `Mode: ${brief.mode === 'freelancer' ? 'Freelancer' : 'Small Development Team'}`,
-      '',
-      ...brief.sections.flatMap((sec, i) => [
-        `## ${i + 1}. ${sec.title}`,
-        sec.content,
-        '',
-      ]),
-      '---',
-      brief.human_review_notice,
-    ].join('\n')
-    copyText(formatted, 'brief')
-  }
-
-  const handleCopyChecklist = () => {
-    if (!brief) return
-    const formatted = [
-      `# Deliverables Checklist — ${brief.project_title}`,
-      '',
-      ...brief.checklist.map(
-        (item) =>
-          `- [${item.completed ? 'x' : ' '}] ${item.title} (${item.category} · ${item.status_note})`
-      ),
-    ].join('\n')
-    copyText(formatted, 'checklist')
-  }
-
-  const handleCopyQuestions = () => {
-    if (!brief) return
-    const questionsSection = brief.sections.find(
-      (s) => s.title.toLowerCase() === 'client clarification questions'
-    )
-    const fallback =
-      brief.clarification_questions_list &&
-      brief.clarification_questions_list.length > 0
-        ? brief.clarification_questions_list.map((q, idx) => `${idx + 1}. ${q}`).join('\n')
-        : 'No remaining clarification questions.'
-    const content = questionsSection ? questionsSection.content : fallback
-    copyText(
-      `# Client Clarification Questions — ${brief.project_title}\n\n${content}`,
-      'questions'
-    )
-  }
-
-  const handleSectionChange = (sectionId, nextContent) => {
-    onUpdateBrief({
-      ...brief,
-      sections: brief.sections.map((sec) =>
-        sec.id === sectionId ? { ...sec, content: nextContent } : sec
-      ),
-    })
-  }
-
-  const handleToggleChecklistItem = (itemId) => {
-    onUpdateBrief({
-      ...brief,
-      checklist: brief.checklist.map((item) =>
-        item.id === itemId ? { ...item, completed: !item.completed } : item
-      ),
-    })
-  }
-
-  const handleEditChecklistTitle = (itemId, title) => {
-    onUpdateBrief({
-      ...brief,
-      checklist: brief.checklist.map((item) =>
-        item.id === itemId ? { ...item, title } : item
-      ),
-    })
-  }
-
-  const handleDeleteChecklistItem = (itemId) => {
-    onUpdateBrief({
-      ...brief,
-      checklist: brief.checklist.filter((item) => item.id !== itemId),
-    })
-  }
-
-  const handleAddChecklistItem = (event) => {
-    event.preventDefault()
-    const trimmed = newChecklistTitle.trim()
-    if (!trimmed || !brief) return
-    onUpdateBrief({
-      ...brief,
-      checklist: [
-        ...brief.checklist,
-        {
-          id: `chk_custom_${Date.now()}`,
-          title: trimmed,
-          category: 'Custom',
-          completed: false,
-          status_note: 'Confirmed',
-        },
-      ],
-    })
-    setNewChecklistTitle('')
-  }
-
-  const handleSaveLocally = () => {
-    onSaveDraft()
-    setDraftSavedNotice(true)
-    setTimeout(() => setDraftSavedNotice(false), 2200)
-  }
-
-  if (!brief) {
-    return (
-      <section className="rounded-2xl border border-sand bg-white/85 p-8 text-center shadow-sm">
-        <h3 className="text-lg font-semibold text-mutedNavy">
-          Ready to Generate Your Structured Project Brief
-        </h3>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-warmGrey">
-          BriefReady builds your 10-section project brief and deliverables
-          checklist strictly from confirmed client statements and your
-          clarifications. Unresolved items stay marked as &ldquo;To be
-          confirmed&rdquo;.
-        </p>
-
-        {briefError && (
-          <div
-            role="alert"
-            className="mx-auto mt-4 max-w-xl rounded-lg border border-sand bg-blush/60 px-4 py-3 text-sm text-charcoal"
-          >
-            {briefError}
-          </div>
-        )}
-
-        <button
-          type="button"
-          disabled={isGeneratingBrief}
-          onClick={onGenerateBrief}
-          className="mt-6 rounded-lg bg-mutedNavy px-6 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-charcoal disabled:opacity-50"
-        >
-          {isGeneratingBrief
-            ? 'Generating Project Brief...'
-            : 'Generate Project Brief & Checklist'}
-        </button>
-      </section>
-    )
-  }
-
-  const completedCount = brief.checklist.filter((c) => c.completed).length
-
-  return (
-    <section className="space-y-6">
-      {/* Human Review Notice */}
-      <div className="rounded-xl border border-amber-200 bg-champagne/55 px-5 py-4 text-xs leading-relaxed text-charcoal">
-        <strong className="text-mutedNavy">Important: </strong>
-        {brief.human_review_notice}
-      </div>
-
-      {briefError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-sand bg-blush/60 px-4 py-3 text-sm text-charcoal"
-        >
-          {briefError}
-        </div>
-      )}
-
-      {/* Top Action Toolbar */}
-      <div className="rounded-2xl border border-sand bg-white/90 p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-[240px] flex-1">
-            <label
-              htmlFor="brief-project-title"
-              className="block text-xs font-medium text-warmGrey"
-            >
-              Project Brief Title (Editable)
-            </label>
-            <input
-              id="brief-project-title"
-              type="text"
-              value={brief.project_title}
-              onChange={(e) =>
-                onUpdateBrief({ ...brief, project_title: e.target.value })
-              }
-              className="mt-1 w-full rounded-lg border border-sand bg-ivory px-3 py-2 text-lg font-semibold text-mutedNavy focus:border-amberMuted focus:outline-none"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {(hasPendingClarificationsSinceBrief ||
-              briefGenerationCount === 0) && (
-              <button
-                type="button"
-                disabled={isGeneratingBrief}
-                onClick={onGenerateBrief}
-                className="rounded-lg border border-amberMuted bg-champagne px-3.5 py-2 text-xs font-semibold text-charcoal hover:bg-champagne/80 disabled:opacity-50"
-              >
-                {isGeneratingBrief
-                  ? 'Updating Brief...'
-                  : 'Refresh Brief with Clarifications'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleSaveLocally}
-              className="rounded-lg border border-sand bg-linen px-3.5 py-2 text-xs font-medium text-mutedNavy hover:bg-champagne/50"
-            >
-              {draftSavedNotice ? 'Saved Locally ✓' : 'Save Draft Locally'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyBrief}
-              className="rounded-lg bg-mutedNavy px-3.5 py-2 text-xs font-medium text-ivory hover:bg-charcoal"
-            >
-              {copiedTarget === 'brief' ? 'Copied Brief ✓' : 'Copy Complete Brief'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyChecklist}
-              className="rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-charcoal hover:bg-linen"
-            >
-              {copiedTarget === 'checklist' ? 'Copied Checklist ✓' : 'Copy Checklist'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyQuestions}
-              className="rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-charcoal hover:bg-linen"
-            >
-              {copiedTarget === 'questions'
-                ? 'Copied Questions ✓'
-                : 'Copy Clarification Questions'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 10 Editable Brief Sections */}
-      <div className="grid gap-4">
-        {brief.sections.map((section, idx) => {
-          const hasUnconfirmed = section.content
-            .toLowerCase()
-            .includes('to be confirmed')
-          return (
-            <div
-              key={section.id}
-              className="rounded-xl border border-sand bg-white/90 p-5 shadow-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor={`brief-sec-${section.id}`}
-                  className="text-sm font-semibold text-mutedNavy"
-                >
-                  {idx + 1}. {section.title}
-                </label>
-                {hasUnconfirmed && (
-                  <span className="rounded-full border border-amber-200 bg-champagne/70 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-                    Contains &ldquo;To be confirmed&rdquo;
-                  </span>
-                )}
-              </div>
-              <textarea
-                id={`brief-sec-${section.id}`}
-                rows={4}
-                value={section.content}
-                onChange={(e) =>
-                  handleSectionChange(section.id, e.target.value)
-                }
-                className="mt-2.5 w-full rounded-lg border border-sand bg-ivory p-3 text-sm leading-relaxed text-charcoal focus:border-amberMuted focus:outline-none focus:ring-2 focus:ring-champagne"
-              />
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Editable Deliverables Checklist */}
-      <div className="rounded-2xl border border-sand bg-white/90 p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h4 className="text-base font-semibold text-mutedNavy">
-              Deliverables Checklist
-            </h4>
-            <p className="text-xs text-warmGrey">
-              {completedCount} of {brief.checklist.length} items checked · Edit
-              items or add your own tasks below.
-            </p>
-          </div>
-        </div>
-
-        <ul className="mt-4 space-y-2.5">
-          {brief.checklist.map((item) => (
-            <li
-              key={item.id}
-              className="flex flex-wrap items-center gap-3 rounded-xl border border-sand bg-ivory px-3.5 py-2.5"
-            >
-              <input
-                type="checkbox"
-                checked={item.completed}
-                onChange={() => handleToggleChecklistItem(item.id)}
-                aria-label={`Mark ${item.title} completed`}
-                className="h-4 w-4 accent-mutedNavy"
-              />
-
-              <input
-                type="text"
-                value={item.title}
-                onChange={(e) =>
-                  handleEditChecklistTitle(item.id, e.target.value)
-                }
-                className={`min-w-[200px] flex-1 bg-transparent text-sm focus:outline-none ${
-                  item.completed
-                    ? 'text-warmGrey line-through'
-                    : 'text-charcoal'
-                }`}
-              />
-
-              <span className="rounded-full border border-sand bg-white px-2.5 py-0.5 text-xs text-warmGrey">
-                {item.category}
-              </span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                  item.status_note === 'Confirmed'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-amber-200 bg-champagne text-amber-900'
-                }`}
-              >
-                {item.status_note}
-              </span>
-
-              <button
-                type="button"
-                onClick={() => handleDeleteChecklistItem(item.id)}
-                className="text-xs text-warmGrey hover:text-rose-700"
-                title="Remove checklist item"
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        <form onSubmit={handleAddChecklistItem} className="mt-4 flex gap-2">
-          <input
-            type="text"
-            value={newChecklistTitle}
-            onChange={(e) => setNewChecklistTitle(e.target.value)}
-            placeholder="Add a custom deliverable or verification step..."
-            className="flex-1 rounded-lg border border-sand bg-ivory px-3 py-2 text-sm text-charcoal focus:border-amberMuted focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="rounded-lg border border-sand bg-linen px-4 py-2 text-xs font-medium text-mutedNavy hover:bg-champagne/60"
-          >
-            Add Item
-          </button>
-        </form>
-      </div>
-    </section>
-  )
+function AutoText({ value, ...props }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => { if (ref.current) { ref.current.style.height = 'auto'; ref.current.style.height = `${ref.current.scrollHeight}px` } }, [value])
+  return <textarea {...props} value={value} ref={ref} rows={3} style={{ overflow: 'hidden', resize: 'none' }} />
 }
 
+export default function BriefWorkspace({ brief, analysis, onUpdateBrief, onGenerateBrief, isGeneratingBrief, briefError, hasPendingClarificationsSinceBrief, onSaveDraft }) {
+  const [notice, setNotice] = useState('')
+  const [filter, setFilter] = useState('All')
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('Custom')
+  const [status, setStatus] = useState('To be confirmed')
+  if (!brief) return <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm"><h3 className="text-lg font-bold text-emerald-950">Ready to generate your project brief</h3><p className="mt-2 text-sm text-slate-600">Confirmed details and unresolved decisions will be clearly distinguished.</p>{briefError && <p role="alert" className="mt-4 text-rose-700">{briefError}</p>}<button onClick={onGenerateBrief} disabled={isGeneratingBrief} className="mt-6 rounded-xl bg-emerald-800 px-6 py-3 font-bold text-white disabled:opacity-50">{isGeneratingBrief ? 'Generating...' : 'Generate Project Brief & Checklist'}</button></section>
+  const audit = analysis?.requirements || []
+  const unresolved = audit.filter(item => item.status !== 'Confirmed')
+  const questions = brief.client_questions ?? (brief.clarification_questions_list || []).map((q, i) => {
+    const item = unresolved[i]
+    const category = (item?.category || '').toLowerCase()
+    const topic = /design|brand/.test(category) ? 'Design' : /technical|integration|functional/.test(category) ? 'Technical' : /timeline|budget|payment/.test(category) ? 'Timeline & Budget' : 'Scope'
+    return { id: `generated-${i}`, text: typeof q === 'string' ? q : q.question || '', topic, reason: item?.ambiguity_reason || '' }
+  })
+  const setQuestions = client_questions => onUpdateBrief({ ...brief, client_questions })
+  const editQuestion = (index, patch) => setQuestions(questions.map((q, i) => i === index ? { ...q, ...patch } : q))
+  const changeItem = (id, patch) => onUpdateBrief({ ...brief, checklist: brief.checklist.map(item => item.id === id ? { ...item, ...patch } : item) })
+  const completed = brief.checklist.filter(item => item.completed).length
+  const questionText = questions.map((q, i) => `${i + 1}. ${q.text}${q.reason ? ` — ${q.reason}` : ''}`).join('\n') || 'No remaining questions.'
+  const fullText = [`# ${brief.project_title}`, '', ...brief.sections.flatMap((sec, i) => [`## ${i + 1}. ${sec.title}`, sec.content, '']), '## Requirement Audit & Original Quotes', ...audit.flatMap(item => [`- **${item.status}:** ${item.requirement}`, item.source_quote ? `  > ${item.source_quote}` : '  > No original quote provided.', item.user_answer ? `  Clarification: ${item.user_answer}` : '']), '', '## Deliverables Checklist', ...brief.checklist.map(item => `- [${item.completed ? 'x' : ' '}] ${item.title} (${item.category} · ${item.status_note})`), '', '## Questions for the Client', questionText, '', brief.human_review_notice || ''].join('\n')
+  const copy = async text => { try { await navigator.clipboard.writeText(text); setNotice('Copied to clipboard!') } catch { setNotice('Unable to copy. Please check clipboard permissions.') } setTimeout(() => setNotice(''), 2500) }
+  const save = () => { onSaveDraft(); setNotice('Draft saved.'); setTimeout(() => setNotice(''), 2500) }
+  const card = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm'
+  const field = 'w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100'
+  return <section className="space-y-6">
+    <div className="sticky top-[70px] z-20 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-lg backdrop-blur">
+      <div className="flex flex-wrap items-center gap-2">{['Confirmed', 'Unclear', 'Missing'].map((s, i) => <span key={s} className={`rounded-full px-3 py-1 text-xs font-bold ${['bg-emerald-100 text-emerald-800','bg-amber-100 text-amber-800','bg-rose-100 text-rose-800'][i]}`}>{audit.filter(x => x.status === s).length} {['Confirmed','Unclear Wording','Missing Decisions'][i]}</span>)}<div className="ml-auto flex gap-2"><button onClick={() => copy(fullText)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Copy Full Brief</button><button onClick={save} className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-800">Save Draft</button></div></div>
+      <nav aria-label="Jump to results" className="mt-3 flex flex-wrap gap-2">{[['brief-sections','Brief Sections'],['requirement-audit','Requirement Audit & Quotes'],['deliverables','Deliverables Checklist'],['client-questions','Client Questions']].map(([id,label]) => <a key={id} href={`#${id}`} onClick={e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({behavior:'smooth'}) }} className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-emerald-50">{label}</a>)}</nav>{notice && <p role="status" className="mt-2 text-sm font-semibold text-emerald-700">{notice}</p>}
+    </div>
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-slate-800"><strong>Human review required: </strong>{brief.human_review_notice}</div>
+    {briefError && <p role="alert" className="text-rose-700">{briefError}</p>}
+    <div className={card}><label className="text-sm font-semibold text-slate-600" htmlFor="brief-title">Project Brief Title</label><input id="brief-title" className={`${field} mt-2 text-lg font-bold`} value={brief.project_title} onChange={e => onUpdateBrief({...brief, project_title:e.target.value})}/>{hasPendingClarificationsSinceBrief && <button onClick={onGenerateBrief} disabled={isGeneratingBrief} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm">Refresh Brief with Clarifications</button>}</div>
+    <div id="brief-sections" className="grid scroll-mt-48 gap-4">{brief.sections.map((sec,i) => <div key={sec.id} className={card}><div className="flex flex-wrap justify-between gap-2"><label htmlFor={`section-${sec.id}`} className="font-bold text-emerald-950">{i + 1}. {sec.title}</label>{sec.content.toLowerCase().includes('to be confirmed') && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Contains “To be confirmed”</span>}</div><AutoText id={`section-${sec.id}`} className={`${field} mt-3`} value={sec.content} placeholder="Describe confirmed scope, responsibilities, deliverables, and open decisions." onChange={e => onUpdateBrief({...brief, sections:brief.sections.map(x => x.id === sec.id ? {...x, content:e.target.value} : x)})}/><span className="text-xs text-slate-500">{sec.content.trim() ? sec.content.trim().split(/\s+/).length : 0} words</span></div>)}</div>
+    <div id="requirement-audit" className={`${card} scroll-mt-48`}><h3 className="text-lg font-bold text-emerald-950">Requirement Audit & Original Quotes</h3><div className="mt-4 grid gap-4 lg:grid-cols-3">{[['Confirmed','Confirmed Requirements','border-emerald-300'],['Unclear','Unclear Wording','border-amber-300'],['Missing','Missing Decisions','border-rose-300']].map(([s,label,color]) => <section key={s} className={`rounded-xl border-t-4 ${color} bg-slate-50 p-4`}><h4 className="font-bold">{label} ({audit.filter(x => x.status === s).length})</h4><div className="mt-3 space-y-4">{audit.filter(x => x.status === s).map(item => <article key={item.id}><p className="text-sm font-semibold">{item.requirement}</p>{item.source_quote ? <blockquote className="mt-2 rounded-r border-l-2 border-emerald-500 bg-white px-3 py-1.5 text-sm italic text-slate-600">“{item.source_quote}”</blockquote> : <p className="mt-1 text-xs text-slate-500">No original quote provided.</p>}{item.user_answer && <p className="mt-1 text-xs text-emerald-800">Clarification: {item.user_answer}</p>}{item.ambiguity_reason && <p className="mt-1 text-xs text-slate-600">{item.ambiguity_reason}</p>}</article>)}</div></section>)}</div></div>
+    <div id="deliverables" className={`${card} scroll-mt-48`}><h3 className="text-lg font-bold text-emerald-950">Deliverables Checklist</h3><p className="mt-1 text-sm text-slate-600">{completed} of {brief.checklist.length} items checked</p><div className="mt-3 h-2 rounded-full bg-slate-100" role="progressbar" aria-valuemin={0} aria-valuemax={brief.checklist.length} aria-valuenow={completed}><div className="h-full rounded-full bg-emerald-500" style={{width:`${brief.checklist.length ? completed/brief.checklist.length*100 : 0}%`}}/></div><div className="mt-4 flex flex-wrap gap-2">{['All','Confirmed','To be confirmed'].map(x => <button key={x} onClick={() => setFilter(x)} aria-pressed={filter === x} className={`rounded-full border px-3 py-1 text-xs font-bold ${filter === x ? 'bg-emerald-700 text-white' : 'border-slate-200 text-slate-700'}`}>{x}</button>)}</div><ul className="mt-4 space-y-2">{brief.checklist.filter(x => filter === 'All' || (filter === 'Confirmed' ? x.status_note === 'Confirmed' : x.status_note !== 'Confirmed')).map(item => <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3"><input type="checkbox" checked={item.completed} onChange={e => changeItem(item.id,{completed:e.target.checked})} aria-label={`Mark ${item.title} completed`} className="accent-emerald-700"/><input aria-label="Deliverable title" value={item.title} onChange={e => changeItem(item.id,{title:e.target.value})} className="min-w-40 flex-1 bg-transparent text-sm"/><span className="rounded-full bg-white px-2 py-1 text-xs">{item.category}</span><span className={`rounded-full px-2 py-1 text-xs ${item.status_note === 'Confirmed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{item.status_note}</span><button onClick={() => onUpdateBrief({...brief, checklist:brief.checklist.filter(x => x.id !== item.id)})} className="text-xs text-rose-700">Remove</button></li>)}</ul><form className="mt-4 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (!title.trim()) return; onUpdateBrief({...brief, checklist:[...brief.checklist,{id:`custom-${Date.now()}`,title:title.trim(),category,completed:false,status_note:status}]}); setTitle('') }}><input aria-label="New deliverable" value={title} onChange={e => setTitle(e.target.value)} placeholder="Add a deliverable" className={`${field} min-w-40 flex-1`}/><select aria-label="Deliverable category" value={category} onChange={e => setCategory(e.target.value)} className="rounded-lg border border-slate-200 p-2">{['Custom', ...new Set(brief.checklist.map(x => x.category).filter(x => x !== 'Custom'))].map(x => <option key={x}>{x}</option>)}</select><select aria-label="Deliverable status" value={status} onChange={e => setStatus(e.target.value)} className="rounded-lg border border-slate-200 p-2"><option>Confirmed</option><option>To be confirmed</option></select><button className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">+ Add deliverable</button></form></div>
+    <div id="client-questions" className={`${card} scroll-mt-48`}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-bold text-emerald-950">Questions for the Client</h3><button onClick={() => copy(questionText)} className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-800">Copy Questions Only</button></div><ol className="mt-4 space-y-3">{questions.map((q,i) => <li key={q.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="flex flex-wrap gap-2"><span className="font-bold">{i+1}.</span><input aria-label={`Question ${i+1}`} value={q.text} onChange={e => editQuestion(i,{text:e.target.value})} className="min-w-40 flex-1 rounded border border-slate-200 p-2 text-sm"/><select aria-label={`Question ${i+1} topic`} value={q.topic} onChange={e => editQuestion(i,{topic:e.target.value})} className="rounded border border-slate-200 p-2 text-sm">{['Scope','Design','Technical','Timeline & Budget'].map(x => <option key={x}>{x}</option>)}</select><button onClick={() => setQuestions(questions.filter((_,idx) => idx !== i))} className="text-sm text-rose-700">Remove</button></div><input aria-label={`Why question ${i+1} matters`} placeholder="Why this question matters" value={q.reason} onChange={e => editQuestion(i,{reason:e.target.value})} className={`${field} mt-2 bg-white`}/></li>)}</ol><button onClick={() => setQuestions([...questions,{id:`question-${Date.now()}`,text:'',topic:'Scope',reason:''}])} className="mt-4 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">+ Add question</button></div>
+  </section>
+}
