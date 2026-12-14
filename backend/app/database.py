@@ -5,6 +5,10 @@ from pathlib import Path
 from typing import Iterator
 
 import sqlite3
+from threading import Lock
+
+_postgres_schema_lock = Lock()
+_initialized_postgres_urls = set()
 
 from app.config import get_settings
 from app.migrations import migrate
@@ -61,45 +65,52 @@ def open_database(sqlite_path: Path) -> Iterator[DatabaseConnection]:
 
         raw = psycopg.connect(database_url, row_factory=dict_row)
         conn = DatabaseConnection(raw, postgres=True)
-        conn.execute(
-            'CREATE TABLE IF NOT EXISTS users ('
-            'id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, '
-            'password_hash TEXT NOT NULL, stage TEXT NOT NULL)'
-        )
-        conn.execute(
-            'CREATE UNIQUE INDEX IF NOT EXISTS users_name_nocase_idx '
-            'ON users (LOWER(name))'
-        )
-        conn.execute(
-            'CREATE UNIQUE INDEX IF NOT EXISTS users_email_nocase_idx '
-            'ON users (LOWER(email))'
-        )
-        conn.execute(
-            'CREATE TABLE IF NOT EXISTS sessions ('
-            'token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL, expires BIGINT NOT NULL)' 
-        )
-        conn.execute(
-            'CREATE TABLE IF NOT EXISTS projects ('
-            'id TEXT PRIMARY KEY, owner_id BIGINT NOT NULL, title TEXT NOT NULL, '
-            'document_json TEXT NOT NULL, current_version INTEGER NOT NULL DEFAULT 1, '
-            'created_at TEXT NOT NULL, updated_at TEXT NOT NULL)' 
-        )
-        conn.execute(
-            'CREATE TABLE IF NOT EXISTS project_members ('
-            'project_id TEXT NOT NULL, user_id BIGINT NOT NULL, role TEXT NOT NULL, '
-            'created_at TEXT NOT NULL, PRIMARY KEY (project_id, user_id))' 
-        )
-        conn.execute(
-            'CREATE TABLE IF NOT EXISTS project_versions ('
-            'id TEXT PRIMARY KEY, project_id TEXT NOT NULL, version_number INTEGER NOT NULL, '
-            'previous_content TEXT NOT NULL, updated_content TEXT NOT NULL, changed_by TEXT NOT NULL, '
-            'reason TEXT NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL)' 
-        )
-        conn.execute(
-            'CREATE INDEX IF NOT EXISTS project_versions_project_idx ON project_versions(project_id, version_number)' 
-        )
-        conn.commit()
-        migrate(conn)
+        try:
+            with _postgres_schema_lock:
+                if database_url not in _initialized_postgres_urls:
+                    conn.execute(
+                        'CREATE TABLE IF NOT EXISTS users ('
+                        'id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, '
+                        'password_hash TEXT NOT NULL, stage TEXT NOT NULL)'
+                    )
+                    conn.execute(
+                        'CREATE UNIQUE INDEX IF NOT EXISTS users_name_nocase_idx '
+                        'ON users (LOWER(name))'
+                    )
+                    conn.execute(
+                        'CREATE UNIQUE INDEX IF NOT EXISTS users_email_nocase_idx '
+                        'ON users (LOWER(email))'
+                    )
+                    conn.execute(
+                        'CREATE TABLE IF NOT EXISTS sessions ('
+                        'token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL, expires BIGINT NOT NULL)' 
+                    )
+                    conn.execute(
+                        'CREATE TABLE IF NOT EXISTS projects ('
+                        'id TEXT PRIMARY KEY, owner_id BIGINT NOT NULL, title TEXT NOT NULL, '
+                        'document_json TEXT NOT NULL, current_version INTEGER NOT NULL DEFAULT 1, '
+                        'created_at TEXT NOT NULL, updated_at TEXT NOT NULL)' 
+                    )
+                    conn.execute(
+                        'CREATE TABLE IF NOT EXISTS project_members ('
+                        'project_id TEXT NOT NULL, user_id BIGINT NOT NULL, role TEXT NOT NULL, '
+                        'created_at TEXT NOT NULL, PRIMARY KEY (project_id, user_id))' 
+                    )
+                    conn.execute(
+                        'CREATE TABLE IF NOT EXISTS project_versions ('
+                        'id TEXT PRIMARY KEY, project_id TEXT NOT NULL, version_number INTEGER NOT NULL, '
+                        'previous_content TEXT NOT NULL, updated_content TEXT NOT NULL, changed_by TEXT NOT NULL, '
+                        'reason TEXT NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL)' 
+                    )
+                    conn.execute(
+                        'CREATE INDEX IF NOT EXISTS project_versions_project_idx ON project_versions(project_id, version_number)' 
+                    )
+                    conn.commit()
+                    migrate(conn)
+                    _initialized_postgres_urls.add(database_url)
+        except Exception:
+            conn.close()
+            raise
     else:
         raw = sqlite3.connect(sqlite_path, timeout=10)
         raw.row_factory = sqlite3.Row
